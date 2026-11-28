@@ -124,6 +124,7 @@ class SocketConnection(NetworkConnection):
         Functions otherwise like connect_network().
         """
         self._sendsock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self._sendsock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._sendsock.bind(if_address)
         return True
     
@@ -156,14 +157,15 @@ leave_multicast() before attempting a second join.")
         # the same multicast group. 
         self._multisock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         # We bind to the multicast address. 
-        self._multisock.bind(multicast_addr)
-        multi_addr_bytes = socket.inet.aton(multicast_addr[0])
+        self._multisock.bind(('',multicast_addr[1]))
+        multi_addr_bytes = socket.inet_aton(multicast_addr[0])
+        print(self._multisock)
         # Pack the byte representation addresses into a struct, and add that
         # this socket should handle messages in this group that come to any
         # interface.
         # See https://manpages.debian.org/trixie/manpages/ip.7.en.html#IP_ADD_MEMBERSHIP
         # for further information.
-        opt_struct = struct.pack('=4sl', multi_addr_bytes, socket.INADDR_ANY)
+        opt_struct = struct.pack('4sl', multi_addr_bytes, socket.INADDR_ANY)
         self._multisock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, 
                               opt_struct)
         # We'll probably be sending to the multicast group, too, so we'll set
