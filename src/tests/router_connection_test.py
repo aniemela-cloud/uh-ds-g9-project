@@ -7,7 +7,7 @@ CONNECTION_A_PORT = 12987
 CONNECTION_B_PORT = 12876
 TEST_MESSAGE_A = b'Hello'
 
-class TesRouterSocketConnection_BeforeConnection(unittest.TestCase):
+class TestRouterSocketConnection_BeforeConnection(unittest.TestCase):
     def setUp(self):
         self.routerconnection = SocketConnection()
     
@@ -47,7 +47,7 @@ class TesRouterSocketConnection_BeforeConnection(unittest.TestCase):
             (LOOPBACK_ADDRESS,CONNECTION_B_PORT),b'Hello World')
 
 # Tests for a Socket Connection 
-class TesRouterSocketConnection_AfterConnection(unittest.TestCase):
+class TestRouterSocketConnection_AfterConnection(unittest.TestCase):
     def setUp(self):
         self.routerconnection = SocketConnection()
         self.routerconnection.connect_network(('127.0.0.1',12987))
@@ -70,7 +70,7 @@ class TesRouterSocketConnection_AfterConnection(unittest.TestCase):
         # raises an exception on an error state
 
 # Bi-directional communication tests, requiring two socket connection objects
-class TesRouterSocketConnection_Bidirectional(unittest.TestCase):
+class TestRouterSocketConnection_Bidirectional(unittest.TestCase):
     def setUp(self):
         self.routerconnection_a = SocketConnection()
         self.routerconnection_b = SocketConnection()
@@ -95,3 +95,6 @@ class TesRouterSocketConnection_Bidirectional(unittest.TestCase):
                           "Sender address vs routerconnection_a mismatch")
         self.assertEqual(message_bytes, TEST_MESSAGE_A,
                           "Message received does not match message sent")
+
+class TestRouterSocketConnection_Multicast(unittest.TestCase):
+    pass
