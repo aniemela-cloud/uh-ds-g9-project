@@ -41,10 +41,14 @@ match args.mode:
                 print(f"Sleeping for {send_delay}...")
                 time.sleep(send_delay)
     case "receive":
-        if timeout > 0:
-            myconnection._multisock.settimeout(timeout)
-            message = myconnection.get_message()
-            print(message)
+        timestamp = time.monotonic()
+        while timeout == 0 or time.monotonic() - timestamp < timeout:
+            if myconnection.check_message():
+                print(myconnection.get_message())
+            else:
+                time.sleep(1)
+        print(f"Receiving: {timeout} seconds have elapsed. Exiting...")  
+        
     case _:
         print(f"{__file__}: Mode has to be either send or receive")
         exit(1)
