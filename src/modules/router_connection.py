@@ -62,14 +62,21 @@ class NetworkConnection(ABC):
         """
 
 class SocketConnection(NetworkConnection):
-    _sock = None
     
     def __init__(self):
         super().__init__()
+        ### sendsock is the socket used for sending messages. It can also
+        ### receive unicast messages
+        self._sendsock = None
+        ### multisock is the socket used for receiving multicast messages.
+        self._multisock = None
+        self._multicast_ttl = MULTICAST_TTL
     
     def __del__(self):
-        if self._sock is not None:
-            self._sock.close()
+        if self._sendsock is not None:
+            self._sendsock.close()
+        if self._multisock is not None:
+            self._multisock.close()
     
     def dispose(self):
         """Disposes of this SocketConnection object.
@@ -78,9 +85,21 @@ class SocketConnection(NetworkConnection):
         object if one exists and then deletes the reference so that the
         destructor will not get confused and try to double-close it. 
         """
-        if self._sock is not None:
-            self._sock.close()
-        self._sock = None
+        if self._sendsock is not None:
+            self._sendsock.close()
+        self._sendsock = None
+        if self._multisock is not None:
+            self._multisock.close()
+        self._multisock = None
+    
+    def set_multicast_ttl(self, ttl: int):
+        if ttl < 0:
+            raise ValueError("Time-to-live cannot be negative.") 
+        else:
+            self._multicast_ttl = ttl
+    
+    def get_multicast_ttl(self) -> int:
+        return self._multicast_ttl
     
     def connect_network(self, if_address: tuple) -> bool:
         """Connect to the network on the given interface.
@@ -104,57 +123,89 @@ class SocketConnection(NetworkConnection):
         
         Functions otherwise like connect_network().
         """
-        self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self._sock.bind(if_address)
+        self._sendsock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self._sendsock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self._sendsock.bind(if_address)
         return True
     
-    def join_multicast(self, multicast_addr):
+    def join_multicast(self, multicast_addr:tuple):
         """Join the specified multicast group.
         
-        For IPv4, multicast_addr should be a string representation of a 
-        multicast group address using dot notation, e.g. '224.1.1.1'.
+        For IPv4, multicast_addr should be a a tuple consisting of a string
+        representation of a multicast group address using dot notation, 
+        e.g. '224.1.1.1', followed by the port to listen on.
         A multicast group should only be joined after calling 
         connect_network(). 
         Raises an exception if the underlying socket has not been connected,
-        or if there is an error joining the multicast group.
+        or if there is an error joining the multicast group. To switch
+        multicast groups, first call leave_multicast() to leave the
+        previous group before calling join_multicast() with the new 
+        group address.
         """
-        if self._sock is None:
+        if self._sendsock is None:
             raise Exception(
                 "Attempted to join multicast group without \
 connecting first on SocketConnection.") # Throw some error
             return
-        # Get the IP address this SocketConnection is bound to
-        my_addr, my_port = self._sock.getsockname()
-        # Turn the string dot notation addresses into a byte representation
-        multi_addr_bytes = socket.inet.aton(multicast_addr)
-        my_addr_bytes = socket.inet.aton(my_addr)
-        # Pack the byte representation addresses into a struct, plus a 0 to 
-        # indicate "any interface index".
+        if self._multisock is not None:
+            # We've joined a multicast group previously. Fail noisily.
+            raise Exception("Attempted to join a multicast group twice. Use\
+leave_multicast() before attempting a second join.")
+        # Create the multicast receiver socket
+        self._multisock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        # Set reuseaddr on so that we can have multiple processes joining
+        # the same multicast group. 
+        self._multisock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        # We bind to the multicast address. 
+        self._multisock.bind(('',multicast_addr[1]))
+        multi_addr_bytes = socket.inet_aton(multicast_addr[0])
+        print(self._multisock)
+        # Pack the byte representation addresses into a struct, and add that
+        # this socket should handle messages in this group that come to any
+        # interface.
         # See https://manpages.debian.org/trixie/manpages/ip.7.en.html#IP_ADD_MEMBERSHIP
         # for further information.
-        opt_struct = struct.pack('=4s4sl', multi_addr_bytes, my_addr_bytes, 0)
-        self._sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, 
+        opt_struct = struct.pack('4sl', multi_addr_bytes, socket.INADDR_ANY)
+        self._multisock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, 
                               opt_struct)
         # We'll probably be sending to the multicast group, too, so we'll set
         # this socket's MULTICAST_TTL to limit how far our multicast messages
         # travel. 
-        self._sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 
-                              MULTICAST_TTL)
+        self._sendsock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 
+                              self.get_multicast_ttl())
+    
+    def leave_multicast(self) -> bool:
+        """Leaves the multicast group if one has been joined.
+        
+        Returns True if a multicast group was joined, or False if this
+        SocketConnection was not a member of any multicast group.
+        """
+        if self._multisock is not None:
+            self._multisock.close()
+            self._multisock = None
+            return True
+        else:
+            return False
     
     def check_message(self) -> bool:
-        """Checks the connection for pending messages.
+        """Checks the connection for pending messages. 
         
         Returns True if there is a message that can be received using
         get_message(), or False if calling get_message() would block.
         Raises an exception if the underlying socket has not been connected.
+        If a multicast group has been joined, will also check the multicast
+        group for received messages.
         """
-        if self._sock is None:
+        if self._sendsock is None:
             raise Exception("Attempted to check message without connecting \
 first on SocketConnection.") # Throw some error
             return
+        socklist = [self._sendsock]
+        if self._multisock is not None:
+            socklist.append(self._multisock)
         # use select.select() to check if our sock is ready for reading
         # timeout value of 0 polls instead of blocking. 
-        s_result = select.select([self._sock],[],[],0)
+        s_result = select.select(socklist,[],[],0)
         if s_result is None or type(s_result) is not tuple:
             raise Exception(
                 "Got a malformed result when using select on socket")
@@ -169,24 +220,45 @@ first on SocketConnection.") # Throw some error
     def get_message(self) -> tuple[tuple, bytes]:
         """Read a message from the connection.
         
-        Should only be called if check_message() indicates there is a message 
-        waiting to be read. Will otherwise block until a message is received.
-
         Returns a tuple (sender_address, bytes), where the format
-        of sender_address depends on the connection type. 
+        of sender_address depends on the connection type, or None if
+        there is no message to be read.
         Raises an exception if the underlying socket has not been connected,
         or if there is an error in receiving the message.
         """
-        if self._sock is None:
+        if self._sendsock is None:
             raise Exception("Attempted to get message without connecting \
 first on SocketConnection.") # Throw some error
             return
+        
+        # We need to get Fancy(tm) since we now have two sockets that might
+        # get messages. 
+        # We basically use the same logic that is in check_message() to see
+        # what sockets might have messages for us. 
+        socklist = [self._sendsock]
+        if self._multisock is not None:
+            socklist.append(self._multisock)
+        # use select.select() to check if our sock is ready for reading
+        # timeout value of 0 polls instead of blocking. 
+        s_result = select.select(socklist,[],[],0)
+        # Crash out if we do not get a proper result. 
+        if s_result is None or type(s_result) is not tuple:
+            raise Exception(
+                "Got a malformed result when using select on socket")
+        
+        # Now see if there are any sockets ready for reading:
+        if len(s_result[0]) > 0:
+            # There is. If there are multiple, we pick the first one!
+            # Because we're lazy.
+            readysocket = s_result[0][0]
+        else:
+            return None
         # This is an ugly maximum size for a recv() call, but Python thankfully
         # will only allocate and return the amount of bytes that were actually 
         # present in the datagram, and not a bunch of 0's. I think. I hope.
         # Magic number pulled from Wikipedia: 
         # (65,535 bytes − 8-byte UDP header − 20-byte IP header).
-        msg_tuple = self._sock.recvfrom(65507)
+        msg_tuple = readysocket.recvfrom(65507)
         if msg_tuple is None or type(msg_tuple) is not tuple:
             raise Exception(
                 "Got a malformed result when using recvfrom on socket.")
@@ -194,7 +266,6 @@ first on SocketConnection.") # Throw some error
             raise Exception(
                 "Calling recvfrom on socket read 0 bytes. Socket likely dead.")
         return msg_tuple
-
     
     def send_message(self, dest_address, bytes):
         """Sends a message consisting of given bytes to the given address.
@@ -205,9 +276,9 @@ first on SocketConnection.") # Throw some error
         dot notation, e.g. '192.168.1.99' (and can be a multicast address)
         Raises an exception if the underlying socket has not been connected.
         """
-        if self._sock is None:
+        if self._sendsock is None:
             raise Exception("Attempted to send message without connecting \
 first on SocketConnection.") # Throw some error
             return
-        self._sock.sendto(bytes, dest_address)
+        self._sendsock.sendto(bytes, dest_address)
         pass
