@@ -541,7 +541,14 @@ class NetworkInterface:
                 nb.get_neighbor_id(),
                 nb.get_neighbor_state().name,
             )
-            if debug: print("\tNeighbor created.")
+            #Create neighbor
+            nb.set_address(message.router_address)
+            nb.set_priority(message.router_priority)
+            nb.set_designated_router(message.designated_router)
+            nb.set_backup_router(message.backup_designated_router)
+            nb.set_timer()
+
+            if debug: print("\tNeighbor created: ", message.router_id, message.router_address)
 
             # Does it know this inteface or not
             if self._twoway_condition(message):
@@ -602,6 +609,7 @@ class NetworkInterface:
         # toggling to WAITING after some time spent functioning normally
         nb = Neighbor(message.router_id)
         self._neighbors.append(nb)
+        if debug: print("Neighborlist:", self.get_neighbors)
         nb.set_address(message.router_address)
         nb.set_priority(message.router_priority)
         nb.set_designated_router(message.designated_router)
@@ -623,6 +631,9 @@ class NetworkInterface:
 
     def _handle_neighbor_change(self, message: HelloMessage)->bool:
         """Updating changed neighbor data and triggering election"""
+        #TODO my own messages
+
+
         if debug: print("Neighbor change starts")
         nb = self.get_neighbor(message.router_id)
         print("Neighbor instance found? ", nb.get_neighbor_id())
