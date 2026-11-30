@@ -93,6 +93,7 @@ class NetworkInterface:
         self._neighbors = [] #List of neighbor instances NOT READY
         self._counter = 0
         self._hello_logger = HelloLogger()
+        self._electionflag = False
 
 
     def new_interface(self, interface_type:int, ip_version:int, config_file:str, start_interface=False):
@@ -359,7 +360,7 @@ class NetworkInterface:
                     # Check if wait timer has expired
                     if time.monotonic() >= self._wait_timer:
                         # the run_election_stuff will assign us a state
-                        self._run_election()
+                        self._electionflag = True
 
                     #In case state changed, initialize Hello timer
                     if self._interface_state != InterfaceState.WAITING:
@@ -396,6 +397,9 @@ class NetworkInterface:
 
                 case _:
                     raise Exception("Interface is stateless")
+            if self._electionflag:
+                self._electionflag = False
+                self._run_election()
 
 
     def _interface_down(self):
@@ -432,9 +436,9 @@ class NetworkInterface:
     def _hello_config_mismatches(self, message: HelloMessage) -> list[str]:
         """Return the configured Hello fields that do not match a packet."""
         mismatches = []
-        if message.router_id == self._ip_address:
+        if message.router_id == self.get_id():
             mismatches.append(
-                f"router_id expected=={self._ip_address} "
+                f"router_id expected not {self.id} "
                 f"received={message.router_id}"
             )
         if message.network_mask != self._ip_mask:
@@ -461,18 +465,22 @@ class NetworkInterface:
 
     def _backup_seen_condition(self, message:HelloMessage) -> bool:
         """Validates if after bootup received Hello has DR or BDR"""
-        return (self._interface_state == InterfaceState.WAITING and 
-            ((message.router_id == message.designated_router and 
-              message.backup_designated_router == "0.0.0.0") or 
-              (message.router_id == message.backup_designated_router)))
+        if self._twoway_condition(message):
+            return (self._interface_state == InterfaceState.WAITING and 
+                ((message.router_address == message.designated_router and 
+                message.backup_designated_router == "0.0.0.0") or 
+                (message.router_address == message.backup_designated_router)))
+        else:
+            return False
 
     def _new_neighbor_condition(self, message:HelloMessage) -> bool:
         """Validates if Hello message has a new (unknown) neighbor ID"""
-        return message.router_id not in self.get_neighbors()
+        return message.router_id not in self.get_neighbor_ids()
 
     def _twoway_condition(self, message:HelloMessage) -> bool:
         """Validates if this interface is included on neighbors list"""
-        return self._ip_address in message.neighbors
+        return self.get_id() in message.neighbors
+
 
     def _priority_same_condition(self, message):
         """Validates if priority has changed"""
@@ -518,7 +526,7 @@ class NetworkInterface:
         # Is the neighbor ID from new previously unknown router
         if self._new_neighbor_condition(message):
             # Create new neighbor
-            if debug: print("New neighbor detected", message.router_id, message.designated_router)
+            if debug: print("New neighbor detected", message.router_id, message.router_address)
             nb = Neighbor(message.router_id)
             self._neighbors.append(nb)
             self._hello_logger.log_neighbor_created(
@@ -534,6 +542,7 @@ class NetworkInterface:
             if self._twoway_condition(message):
                 if debug: print("Trigger 2-WAY event")
                 self.receive_event("2-WayReceived", message)
+                # NeighborChange
             else:
                 if debug: print("Trigger 1-WAY event")
                 self.receive_event("1-WayReceived", message)
@@ -584,13 +593,17 @@ class NetworkInterface:
             "received Hello announcing an existing DR or BDR",
         )
         #Create new neighbor
+        # TODO: check whether we might have existing neighbor objects in our neighbor list due to
+        # toggling to WAITING after some time spent functioning normally
         nb = Neighbor(message.router_id)
         self._neighbors.append(nb)
-        nb.set_address(message.router_id)
+        nb.set_address(message.router_address)
         nb.set_priority(message.router_priority)
         nb.set_designated_router(message.designated_router)
         nb.set_backup_router(message.backup_designated_router)
         nb.set_timer()
+        # TODO: Do this right later please 
+        nb.set_neighbor_state(NeighborState.TWO_WAY)
 
         self._hello_logger.log_neighbor_created(
             self.id,
@@ -610,15 +623,12 @@ class NetworkInterface:
         print("Neighbor instance found? ", nb.get_neighbor_id())
         if not isinstance(nb, Neighbor):
             raise Exception("Non-existing neighbor.")
-        if nb.get_address() == "0.0.0.0":
-            #New neighbor
-            nb.new_neighbor(message.router_id)
         previous_address = nb.get_address()
         previous_priority = nb.get_priority()
         previous_designated_router = nb.get_designated_router()
         previous_backup_designated_router = nb.get_backup_router()
         #Update data
-        nb.set_address(message.router_id)
+        nb.set_address(message.router_address)
         nb.set_priority(message.router_priority)
         nb.set_designated_router(message.designated_router)
         nb.set_backup_router(message.backup_designated_router)
@@ -647,7 +657,7 @@ class NetworkInterface:
         nb.set_timer()
         #Run election with updated data
         #TODO Exception: Election error: No eligible routers found
-        self._run_election()
+        self._electionflag = True
         if debug: print("Election is done.")
         return
 
@@ -750,7 +760,8 @@ class NetworkInterface:
         try:
             if not self._networkconnection.check_message():
                 return
-            message_bytes, sender_address = self._networkconnection.get_message()
+            message_bytes, sender_address  = self._networkconnection.get_message()
+            sender_ip, sender_port = sender_address
         except OSError as error:
             self._log_receive_failure("socket read", None, error)
             raise
@@ -759,6 +770,7 @@ class NetworkInterface:
         except ValueError as error:
             self._log_receive_failure("decode", sender_address, error)
             raise
+        message.router_address = sender_ip
         self._hello_logger.log_received_hello(
             self._ip_address,
             self._port,
@@ -842,19 +854,23 @@ class NetworkInterface:
         for member in self._neighbors:
             # Skip if the state is not at least 2-Way
             if member.get_neighbor_state().value < NeighborState.TWO_WAY.value:
+                if debug: print(f"Skipping neighbor {member.get_neighbor_id()} due to state < TWO_WAY")
                 continue
             # Skip if the router priority indicates the neighbor does not
             # want to be a (B)DR
             if member.get_priority() == 0:
+                if debug: print(f"Skipping neighbor {member.get_neighbor_id()} due to priority == 0")
                 continue
             # Otherwise the neighbor is eligible, and we add it to the
             # list:
-            valid_list.append(
-                self._ElectionMember(member.get_neighbor_id(),
-                                member.get_priority(),
-                                member.get_address(),
-                                member.get_designated_router(),
-                                member.get_backup_router()))
+            new_entry = self._ElectionMember(member.get_neighbor_id(),
+                                            member.get_priority(),
+                                            member.get_address(),
+                                            member.get_designated_router(),
+                                            member.get_backup_router())
+            if debug: print(f"Addig new entry {new_entry}")
+            valid_list.append(new_entry)
+
         # First we try to get a backup designated router selected
         # from the list of eligible candidates:
         maybe_backup = self._elect_backup(valid_list)

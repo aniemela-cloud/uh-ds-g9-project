@@ -39,7 +39,7 @@ class Neighbor:
             return True
         return False
 
-    def get_neighbor_id(self)->str:
+    def get_neighbor_id(self)->int:
         return self.neighbor_id
 
     def set_neighbor_state(self, state:NeighborState)->bool:

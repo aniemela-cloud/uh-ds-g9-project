@@ -36,6 +36,7 @@ class HelloMessage:
     neighbors: list[str] = field(default_factory=list)
     version: int = 2
     message_type: int = 1
+    router_address: str = "0.0.0.0"
 
     @classmethod
     def from_interface(cls, interface, router_id):
