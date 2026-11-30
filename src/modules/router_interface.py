@@ -884,7 +884,7 @@ class NetworkInterface:
         # The backup election *must* find a prospective backup router. If none
         # is found, it means there are no routers in the network that we have
         # 2-Way with AND this router itself is ineligible to be the backup.
-        if maybe_backup is None:
+        if maybe_backup is None and maybe_designated is None:
             self._hello_logger.log_election_failed(
                 self.id,
                 self._ip_address,
