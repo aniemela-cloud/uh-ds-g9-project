@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 import struct
 from ipaddress import IPv4Address
 
-HEADER = struct.Struct("!BBH4sIHH8s")
+HEADER = struct.Struct("!BBHIIHH8s")
 HELLO = struct.Struct("!4sHBBI4s4s")
 
 
@@ -25,7 +25,7 @@ debug = 1 # Set to 1 for testing the sending of message
 
 @dataclass
 class HelloMessage:
-    router_id: str
+    router_id: int
     area_id: int
     network_mask: str
     hello_interval: int
@@ -33,7 +33,7 @@ class HelloMessage:
     router_dead_interval: int
     designated_router: str = "0.0.0.0"
     backup_designated_router: str = "0.0.0.0"
-    neighbors: list[str] = field(default_factory=list)
+    neighbors: list[int] = field(default_factory=list)
     version: int = 2
     message_type: int = 1
     router_address: str = "0.0.0.0"
@@ -56,7 +56,7 @@ class HelloMessage:
         if self.version != 2 or self.message_type != 1:
             raise ValueError("Expected an OSPFv2 Hello message")
 
-        neighbors = b"".join(IPv4Address(n).packed for n in self.neighbors)
+        neighbors = b"".join(struct.pack("!I",n) for n in self.neighbors)
         length = HEADER.size + HELLO.size + len(neighbors)
         if length > 65535:
             raise ValueError("Hello packet exceeds the maximum packet length")
@@ -65,7 +65,7 @@ class HelloMessage:
             self.version,
             self.message_type,
             length,
-            IPv4Address(self.router_id).packed,
+            self.router_id,
             self.area_id,
             0,          # checksum, filled in below
             0,          # no authentication
@@ -109,13 +109,13 @@ class HelloMessage:
             raise ValueError("Hello options are not supported")
 
         neighbor_data = data[HEADER.size + HELLO.size:]
-        neighbors = [
-            str(IPv4Address(neighbor_data[i:i + 4]))
-            for i in range(0, len(neighbor_data), 4)
-        ]
+        neighbors = []
+        for i in range(0, len(neighbor_data), 4):
+            nid, = struct.unpack("!I",neighbor_data[i:i + 4])
+            neighbors.append(nid)
 
         return cls(
-            router_id=str(IPv4Address(router_id)),
+            router_id=router_id,
             area_id=area_id,
             network_mask=str(IPv4Address(mask)),
             hello_interval=interval,

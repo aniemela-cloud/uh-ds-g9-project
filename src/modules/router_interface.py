@@ -807,7 +807,7 @@ class NetworkInterface:
 
 #Methods for Neighboring
 
-    def get_neighbor_ids(self)->list:
+    def get_neighbor_ids(self)->list[int]:
         """Returns a list of neighbor IDs"""
         #TODO Improve eg. add validation that appends only active neighbors based on NeighborState
         neighbor_ids = []
