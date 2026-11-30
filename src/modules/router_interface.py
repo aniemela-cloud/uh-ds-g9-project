@@ -421,7 +421,7 @@ class NetworkInterface:
         if debug: print("\nEvent starts", interface_event)
         if interface_event=="HelloReceived":
             self._handle_received_message(message)
-        elif interface_event=="BackupSeen":
+        elif interface_event=="BackUpSeen":
             self._handle_backup_seen(message)
         elif interface_event=="2-WayReceived":
             self._handle_twoway(message)
@@ -463,6 +463,7 @@ class NetworkInterface:
             )
         return mismatches
 
+
     def _match_config_condition(self, message:HelloMessage) -> bool:
         """Validates if Hello message has same parameters as this interface"""
         #if debug: print("Conditions, mask:", message.network_mask , self._ip_mask,"Hellointerval:", message.hello_interval , self._hello_interval, "Deadinterval:", message.router_dead_interval , self._router_dead_interval)
@@ -477,6 +478,10 @@ class NetworkInterface:
                 (message.router_address == message.backup_designated_router)))
         else:
             return False
+
+    def _my_message_condition(self, message:HelloMessage) -> bool:
+        """Validates if Hello message my own"""
+        return message.router_id == self.get_id()
 
     def _new_neighbor_condition(self, message:HelloMessage) -> bool:
         """Validates if Hello message has a new (unknown) neighbor ID"""
@@ -807,7 +812,7 @@ class NetworkInterface:
 
 #Methods for Neighboring
 
-    def get_neighbor_ids(self)->list[int]:
+    def get_neighbor_ids(self)->list:
         """Returns a list of neighbor IDs"""
         #TODO Improve eg. add validation that appends only active neighbors based on NeighborState
         neighbor_ids = []
