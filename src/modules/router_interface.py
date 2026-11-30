@@ -905,8 +905,8 @@ class NetworkInterface:
         # Check whether this router was selected as the DR through the above
         # AND that this router was NOT the DR before the calculations
         # + Same check for BDR
-        if (self.id == maybe_designated.router_id and current_dr != self._ip_address) or \
-            (self.id == maybe_backup.router_id and current_bdr != self._ip_address):
+        if (maybe_designated is not None and (self.id == maybe_designated.router_id and current_dr != self._ip_address)) or \
+            maybe_backup is not None and (self.id == maybe_backup.router_id and current_bdr != self._ip_address):
             if thisRouter is None:
                 self._hello_logger.log_election_failed(
                     self.id,
