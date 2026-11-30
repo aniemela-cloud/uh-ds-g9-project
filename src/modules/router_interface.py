@@ -185,7 +185,8 @@ class NetworkInterface:
         if not isinstance(state, InterfaceState):
             return False
         previous_state = self._interface_state
-        if previous_state.value == InterfaceState.WAITING\
+        if debug: print(f"Updating state: previous={previous_state.name} new={state.name}")
+        if previous_state == InterfaceState.WAITING\
             and state.value > InterfaceState.WAITING.value\
             and self._hello_timer is None:
                 self._hello_timer = time.monotonic() + self.get_hello_interval()
