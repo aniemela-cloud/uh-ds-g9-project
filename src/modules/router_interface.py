@@ -335,7 +335,10 @@ class NetworkInterface:
                     if not self._networkconnection.connect_network((self.get_address(),self._port)):
                         ### Something went badly wrong
                         raise Exception("oh no the network did not connect")
-                    
+
+                    #Join the multicast!
+                    self._networkconnection.join_multicast((self._destination_ip, self._port))
+
                     self.set_interface_state(
                         InterfaceState.WAITING,
                         "network connection established",
@@ -350,26 +353,13 @@ class NetworkInterface:
 
                 case InterfaceState.WAITING:
                     # Get messages
-                    #TODO if socket.check_messages:
-                        # Received message 
-                        # if it includes DR/BAckup changes status to DROTHER
-                        # Or it runs election which changes status to
-                        # either DR, DR_OTHER, or Backup
-
+                    self._poll_hello()
+                    # Received message changes status or it runs election
+                    
                     # Check if wait timer has expired
                     if time.monotonic() >= self._wait_timer:
-                        #TODO run election
                         # the run_election_stuff will assign us a state
-                        # either DR, DR_OTHER, or Backup
-
-                        #Before election, this changes to next status
-                        #TODO debug
-                        if debug:
-                            self.set_interface_state(
-                                InterfaceState.DROTHER,
-                                "wait timer expired",
-                            )
-                        pass
+                        self._run_election()
 
                     #In case state changed, initialize Hello timer
                     if self._interface_state != InterfaceState.WAITING:
@@ -385,35 +375,24 @@ class NetworkInterface:
                         self._hello_timer = time.monotonic() + self._hello_interval
                         if debug:
                             print("Sent message")
-                            break #Stop to send only one message
+                            #break #Stop to send only one message
 
                     # Second, we take in one message if there are any
-                    #TODO Activate counter when you have more than 1 msg coming
-                    try:
-                        message_available = self._networkconnection.check_message()
-                    except OSError as error:
-                        self._log_receive_failure("poll", None, error)
-                        raise
-                    if message_available:  # and (self._counter < 3)
-                        if debug: print("Receiving hellos")
-                        self._receive_hello()
-                        self._counter += 1
-                    else:
-                        if debug: print("No hello messages in socket")
-                        self._counter = 0
+                    #TODO Limit reading to one message per loop
+                    self._poll_hello()
+                    time.sleep(4)
 
                     #Third, we check if any neighbor has died
+                    #TODO Implement timer checks and status changes for neighbors
                     if debug: print("Check dead neighbors")
-                    for nb in self._neighbors:
-                        #TODO
+                    #for nb in self._neighbors:
                         #    neighbor.check_wait_timer
                         #Ready to read more messages
-                        self._counter = 0
 
                     #if no messages, sleep for a second
                     else:
                         if debug: print("Sleeping")
-                        time.sleep(2)
+                        time.sleep(4)
 
                 case _:
                     raise Exception("Interface is stateless")
@@ -430,26 +409,22 @@ class NetworkInterface:
 
     def receive_event(self, interface_event, message=None):
         """Actions based on events"""
-        if debug: print("\nEvent starts", interface_event, "counter:", self._counter)
-        if self._counter < 4:
-            if interface_event=="HelloReceived":
-                self._handle_received_message(message)
-            elif interface_event=="BackupSeen":
-                self._handle_backup_seen(message)
-            elif interface_event=="2-WayReceived":
-                self._handle_twoway(message)
-            elif interface_event=="1-WayReceived":
-                self._handle_oneway(message)
-                if debug: print("1way over")
-            elif interface_event=="NeighborChange":
-                self._handle_neighbor_change(message)
-            elif interface_event=="KillNbr":
-                self._handle_neighbor_dead()
-            else:
-                raise Exception("Unknown Interface Event")
-            self._counter += 1
+        if debug: print("\nEvent starts", interface_event)
+        if interface_event=="HelloReceived":
+            self._handle_received_message(message)
+        elif interface_event=="BackupSeen":
+            self._handle_backup_seen(message)
+        elif interface_event=="2-WayReceived":
+            self._handle_twoway(message)
+        elif interface_event=="1-WayReceived":
+            self._handle_oneway(message)
+            if debug: print("1way over")
+        elif interface_event=="NeighborChange":
+            self._handle_neighbor_change(message)
+        elif interface_event=="KillNbr":
+            self._handle_neighbor_dead()
         else:
-            return False
+            raise Exception("Unknown Interface Event")
         if debug: print("End of event:", interface_event)
 
 # Conditions for MESSAGE processing
@@ -457,6 +432,11 @@ class NetworkInterface:
     def _hello_config_mismatches(self, message: HelloMessage) -> list[str]:
         """Return the configured Hello fields that do not match a packet."""
         mismatches = []
+        if message.router_id == self._ip_address:
+            mismatches.append(
+                f"router_id expected=={self._ip_address} "
+                f"received={message.router_id}"
+            )
         if message.network_mask != self._ip_mask:
             mismatches.append(
                 f"network_mask expected={self._ip_mask} "
@@ -559,9 +539,6 @@ class NetworkInterface:
                 self.receive_event("1-WayReceived", message)
                 #TODO goes where
             if debug: print("End of trigger")
-            #TODO does new nb need to trigger neighbor change?
-            if debug: print("Trigger NeighborChange from new neighbor")
-            self.receive_event("NeighborChange", message)
 
         else:
             if debug: print("OLD neighbor detected")
@@ -609,6 +586,12 @@ class NetworkInterface:
         #Create new neighbor
         nb = Neighbor(message.router_id)
         self._neighbors.append(nb)
+        nb.set_address(message.router_id)
+        nb.set_priority(message.router_priority)
+        nb.set_designated_router(message.designated_router)
+        nb.set_backup_router(message.backup_designated_router)
+        nb.set_timer()
+
         self._hello_logger.log_neighbor_created(
             self.id,
             self._ip_address,
@@ -616,9 +599,9 @@ class NetworkInterface:
             nb.get_neighbor_id(),
             nb.get_neighbor_state().name,
         )
-        #Save other data and then go towards election
+        #then go towards election
         #TODO Raises Election error: No eligible routers found.
-#        self._handle_neighbor_change(message)
+        self._handle_neighbor_change(message)
 
     def _handle_neighbor_change(self, message: HelloMessage)->bool:
         """Updating changed neighbor data and triggering election"""
@@ -630,10 +613,12 @@ class NetworkInterface:
         if nb.get_address() == "0.0.0.0":
             #New neighbor
             nb.new_neighbor(message.router_id)
+        previous_address = nb.get_address()
         previous_priority = nb.get_priority()
         previous_designated_router = nb.get_designated_router()
         previous_backup_designated_router = nb.get_backup_router()
         #Update data
+        nb.set_address(message.router_id)
         nb.set_priority(message.router_priority)
         nb.set_designated_router(message.designated_router)
         nb.set_backup_router(message.backup_designated_router)
@@ -662,7 +647,7 @@ class NetworkInterface:
         nb.set_timer()
         #Run election with updated data
         #TODO Exception: Election error: No eligible routers found
-#        self._run_election()
+        self._run_election()
         if debug: print("Election is done.")
         return
 
@@ -680,6 +665,9 @@ class NetworkInterface:
                     NeighborState.TWO_WAY.name,
                     "received Hello lists this interface as a neighbor",
                 )
+            #TODO does need to trigger neighbor change?
+            if debug: print("Trigger NeighborChange from 2-WAY")
+            self.receive_event("NeighborChange", message)
             return True
         return False
 
@@ -741,6 +729,20 @@ class NetworkInterface:
             sender_address,
             error,
         )
+
+
+    def _poll_hello(self)-> bool:
+        try:
+            message_available = self._networkconnection.check_message()
+        except OSError as error:
+            self._log_receive_failure("poll", None, error)
+            raise
+        if message_available:
+            if debug: print("Receiving hellos")
+            self._receive_hello()
+            return True
+        #if debug: print("No hello messages in socket")
+        return False
 
     def _receive_hello(self):
         """Based on received message
@@ -808,6 +810,7 @@ class NetworkInterface:
         
         Reference: https://www.rfc-editor.org/info/rfc2328/#page-75
         """
+        if debug: print("Running elections..")
         self._hello_logger.log_election_started(
             self.id,
             self._ip_address,
