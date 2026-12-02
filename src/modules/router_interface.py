@@ -836,7 +836,7 @@ class NetworkInterface:
     def get_neighbor(self, router_id)->Neighbor:
         """Returns a neighbor instance based on its id"""
         for nb in self._neighbors:
-            if nb.neighbor_id == router_id:
+            if nb.get_neighbor_id() == router_id:
                 return nb
         return None
 
