@@ -349,7 +349,13 @@ class NetworkInterface:
                         InterfaceState.WAITING,
                         "network connection established",
                     )
+
+                    #Initialize waiting timer
                     self._wait_timer = time.monotonic() + self._router_dead_interval
+
+                    #initialize Hello timer
+                    self._hello_timer = time.monotonic() + self._hello_interval
+
 
                 case InterfaceState.LOOPBACK:
                     pass
@@ -358,30 +364,33 @@ class NetworkInterface:
                     pass
 
                 case InterfaceState.WAITING:
-                    # Get messages
+
+                    # First, we send out hello
+                    if time.monotonic() >= self._hello_timer:
+                        if debug: print("Time to send a hello...")
+                        self._send_hello()
+                        # Reset timer
+                        self._hello_timer = time.monotonic() + self._hello_interval
+
+                    # Second, get messages
                     self._poll_hello()
                     # Received message changes status or it runs election
-                    
-                    # Check if wait timer has expired
+
+                    # Check if waiting timer has expired
                     if time.monotonic() >= self._wait_timer:
                         # the run_election_stuff will assign us a state
                         self._electionflag = True
                         if debug: print("Waiting is over.")
 
-                    #In case state changed, initialize Hello timer
-                    if self._interface_state != InterfaceState.WAITING:
-                        self._hello_timer = time.monotonic() + self._hello_interval
 
                 case InterfaceState.DROTHER | InterfaceState.BACKUP | InterfaceState.DR:
-                    if debug: print("Looping normal operation")
+                    if debug: print("\nLooping normal operation as DR/BDR/DROTHER")
                     # First, we send out hello if the interval has expired
                     if time.monotonic() >= self._hello_timer:
                         if debug: print("Time to send a hello...")
                         self._send_hello()
                         # Reset timer
                         self._hello_timer = time.monotonic() + self._hello_interval
-                        #if debug: print("Sent message")
-                            #break #Stop to send only one message
 
                     # Second, we take in one message if there are any
                     #TODO Limit reading to one message per loop
@@ -604,7 +613,7 @@ class NetworkInterface:
 
     def _handle_backup_seen(self, message:HelloMessage):
         """While waiting message with leader info is received"""
-        if debug: print("BackUpSeen handling starts")
+        if debug: print("\tHandling BackUpSeen starts")
         self.stop_wait_timer()
         self.set_interface_state(
             InterfaceState.DROTHER,
@@ -620,8 +629,12 @@ class NetworkInterface:
         nb.set_designated_router(message.designated_router)
         nb.set_backup_router(message.backup_designated_router)
         nb.set_timer()
-        # TODO: Do this right later please 
-        nb.set_neighbor_state(NeighborState.TWO_WAY)
+
+        #Set 2-way if exists
+        if self.get_id() in message.neighbors:
+            nb.set_neighbor_state(NeighborState.TWO_WAY)
+        nb.set_neighbor_state(NeighborState.INIT)
+
 
         self._hello_logger.log_neighbor_created(
             self.id,

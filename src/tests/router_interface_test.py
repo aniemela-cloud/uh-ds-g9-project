@@ -205,27 +205,26 @@ class TestRouterInterface(unittest.TestCase):
         nb.set_priority(2)
         self.assertTrue(self.nw_if._priority_same_condition(self.msg_ok))
 
-    # def test_leaders_same_condition(self):
-    #     msg_dr = HelloMessage(
-    #     router_id=5,
-    #     area_id=2,
-    #     network_mask="255.255.255.0",
-    #     hello_interval=2,
-    #     router_priority=2,
-    #     router_dead_interval=4,
-    #     designated_router= "192.168.1.33",
-    #     backup_designated_router= "192.168.1.11"
-    #     )
-    #     self.nw_if.set_designated_router("192.168.1.33")
-    #     self.nw_if.set_backup_router("192.168.1.11")
-    #     nb = Neighbor(5)
-    #     nb.set_designated_router="192.168.1.33"
-    #     nb.set_backup_router="192.168.1.11"
-    #     self.nw_if._neighbors.append(nb)
+    def test_leaders_same_condition(self):
+        msg_dr = HelloMessage(
+        router_id="0.0.0.3",
+        area_id=2,
+        network_mask="255.255.255.0",
+        hello_interval=2,
+        router_priority=2,
+        router_dead_interval=4,
+        designated_router= "192.168.1.11",
+        backup_designated_router= "192.168.1.22"
+        )
+        nb = Neighbor(msg_dr.router_id)
+        nb.set_designated_router(msg_dr.designated_router)
+        nb.set_backup_router(msg_dr.backup_designated_router)
+        self.nw_if._neighbors.append(nb)
+        self.nw_if.set_designated_router(msg_dr.designated_router)
+        self.nw_if.set_backup_router(msg_dr.backup_designated_router)
+        self.assertTrue(self.nw_if._leaders_same_condition(msg_dr))
 
-    #     self.assertTrue(self.nw_if._leaders_same_condition(msg_dr))
-
-    def test_conflict_condition(self):
+    def test_not_conflict_condition(self):
         msg_dr = HelloMessage(
         router_id=10,
         area_id=2,
@@ -235,6 +234,22 @@ class TestRouterInterface(unittest.TestCase):
         router_dead_interval=4,
         designated_router= "192.168.1.33",
         backup_designated_router= "192.168.1.11"
+        )
+        msg_dr.router_address = "192.168.1.1"
+        self.nw_if.set_designated_router("192.168.1.33")
+        self.nw_if.set_backup_router("192.168.1.11")
+        self.assertFalse(self.nw_if._conflict_condition(msg_dr))
+
+    def test_is_conflict_condition(self):
+        msg_dr = HelloMessage(
+        router_id=10,
+        area_id=2,
+        network_mask="255.255.255.0",
+        hello_interval=2,
+        router_priority=2,
+        router_dead_interval=4,
+        designated_router= "192.168.1.11",
+        backup_designated_router= "192.168.1.33"
         )
         msg_dr.router_address = "192.168.1.1"
         self.nw_if.set_designated_router("192.168.1.33")
