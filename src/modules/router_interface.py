@@ -614,7 +614,6 @@ class NetworkInterface:
         # toggling to WAITING after some time spent functioning normally
         nb = Neighbor(message.router_id)
         self._neighbors.append(nb)
-        if debug: print("Neighborlist:", self.get_neighbors)
         nb.set_address(message.router_address)
         nb.set_priority(message.router_priority)
         nb.set_designated_router(message.designated_router)
