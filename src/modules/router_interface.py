@@ -349,7 +349,13 @@ class NetworkInterface:
                         InterfaceState.WAITING,
                         "network connection established",
                     )
+
+                    #Initialize waiting timer
                     self._wait_timer = time.monotonic() + self._router_dead_interval
+
+                    #initialize Hello timer
+                    self._hello_timer = time.monotonic() + self._hello_interval
+
 
                 case InterfaceState.LOOPBACK:
                     pass
@@ -358,30 +364,33 @@ class NetworkInterface:
                     pass
 
                 case InterfaceState.WAITING:
-                    # Get messages
+
+                    # First, we send out hello
+                    if time.monotonic() >= self._hello_timer:
+                        if debug: print("Time to send a hello...")
+                        self._send_hello()
+                        # Reset timer
+                        self._hello_timer = time.monotonic() + self._hello_interval
+
+                    # Second, get messages
                     self._poll_hello()
                     # Received message changes status or it runs election
-                    
-                    # Check if wait timer has expired
+
+                    # Check if waiting timer has expired
                     if time.monotonic() >= self._wait_timer:
                         # the run_election_stuff will assign us a state
                         self._electionflag = True
+                        if debug: print("Waiting is over.")
 
-                    #In case state changed, initialize Hello timer
-                    if self._interface_state != InterfaceState.WAITING:
-                        self._hello_timer = time.monotonic() + self._hello_interval
 
                 case InterfaceState.DROTHER | InterfaceState.BACKUP | InterfaceState.DR:
-                    if debug: print("Looping normal operation")
+                    if debug: print("\nLooping normal operation as DR/BDR/DROTHER")
                     # First, we send out hello if the interval has expired
                     if time.monotonic() >= self._hello_timer:
                         if debug: print("Time to send a hello...")
                         self._send_hello()
                         # Reset timer
                         self._hello_timer = time.monotonic() + self._hello_interval
-                        if debug:
-                            print("Sent message")
-                            #break #Stop to send only one message
 
                     # Second, we take in one message if there are any
                     #TODO Limit reading to one message per loop
@@ -501,7 +510,8 @@ class NetworkInterface:
 
     def _conflict_condition(self, message):
         """Does it have other DR/BDR than in this interface"""
-        return (message.designated_router == self.get_designated_router() and message.backup_designated_router == self.get_backup_router())
+        return not (message.designated_router == self.get_designated_router() and
+                 message.backup_designated_router == self.get_backup_router())
 
 
 # Methods for MESSAGE HANDLING
@@ -589,8 +599,12 @@ class NetworkInterface:
 
             #Does it have other DR/BDR than in this interface
             elif self._conflict_condition(message):
-                if debug: print("TRIGGER NeigborChange (old nb), conflict")
-                self.receive_event("NeighborChange", message)
+                #TODO 2-WAY condition should take care of this
+                if debug: 
+                    print("Conflict: neighbor has other DR/BR")
+                    print("\tMy DR,BR:", self.get_designated_router(), self.get_backup_router())
+                    print("\tIts DR,BR:", message.designated_router, message.backup_designated_router)
+                #self.receive_event("NeighborChange", message)
 
             #Nothing has changed, just update timer
             nb.set_timer()
@@ -599,7 +613,7 @@ class NetworkInterface:
 
     def _handle_backup_seen(self, message:HelloMessage):
         """While waiting message with leader info is received"""
-        if debug: print("BackUpSeen handling starts")
+        if debug: print("\tHandling BackUpSeen starts")
         self.stop_wait_timer()
         self.set_interface_state(
             InterfaceState.DROTHER,
@@ -615,8 +629,12 @@ class NetworkInterface:
         nb.set_designated_router(message.designated_router)
         nb.set_backup_router(message.backup_designated_router)
         nb.set_timer()
-        # TODO: Do this right later please 
-        nb.set_neighbor_state(NeighborState.TWO_WAY)
+
+        #Set 2-way if exists
+        if self.get_id() in message.neighbors:
+            nb.set_neighbor_state(NeighborState.TWO_WAY)
+        nb.set_neighbor_state(NeighborState.INIT)
+
 
         self._hello_logger.log_neighbor_created(
             self.id,
@@ -626,17 +644,14 @@ class NetworkInterface:
             nb.get_neighbor_state().name,
         )
         #then go towards election
-        #TODO Raises Election error: No eligible routers found.
         self._handle_neighbor_change(message)
 
     def _handle_neighbor_change(self, message: HelloMessage)->bool:
         """Updating changed neighbor data and triggering election"""
-        #TODO my own messages
-
 
         if debug: print("Neighbor change starts")
         nb = self.get_neighbor(message.router_id)
-        print("Neighbor instance found? ", nb.get_neighbor_id())
+#        if debug: print("Neighbor instance found? ", nb.get_neighbor_id())
         if not isinstance(nb, Neighbor):
             raise Exception("Non-existing neighbor.")
         previous_address = nb.get_address()
