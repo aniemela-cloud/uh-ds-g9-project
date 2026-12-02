@@ -123,6 +123,8 @@ class TestRouterInterface(unittest.TestCase):
         neighbors=[10]
         )
         msg_dr.router_address = msg_dr.designated_router
+        nb = Neighbor(msg_dr.router_id)
+        self.nw_if._neighbors.append(nb)
         self.nw_if.set_interface_state(InterfaceState.WAITING)
         self.assertTrue(self.nw_if._backup_seen_condition(msg_dr))
 
@@ -140,6 +142,8 @@ class TestRouterInterface(unittest.TestCase):
         )
         msg_bdr.router_address = "192.168.1.12"
         self.nw_if.set_interface_state(InterfaceState.WAITING)
+        nb = Neighbor(msg_bdr.router_id)
+        self.nw_if._neighbors.append(nb)
         self.assertTrue(self.nw_if._backup_seen_condition(msg_bdr))
 
     def test_bdr_backup_seen_not_waiting_condition(self):
@@ -173,7 +177,7 @@ class TestRouterInterface(unittest.TestCase):
 
     def test_ok_twoway_condition(self):
         msg_nb = HelloMessage(
-        router_id=11,
+        router_id="192.168.1.12",
         area_id=2,
         network_mask="255.255.255.0",
         hello_interval=2,
@@ -181,8 +185,10 @@ class TestRouterInterface(unittest.TestCase):
         router_dead_interval=4,
         neighbors= [10, 9]
         )
-        msg_nb.router_address = "192.168.1.12"
-        self.nw_if.set_address("192.168.1.1", "255.255.255.0")
+        nb = Neighbor(msg_nb.router_id)
+        nb.set_neighbor_state(NeighborState.INIT)
+        self.nw_if.set_interface_state(InterfaceState.WAITING)
+        self.nw_if._neighbors.append(nb)
         self.assertTrue(self.nw_if._twoway_condition(msg_nb))
 
     def test_nok_twoway_condition(self):
