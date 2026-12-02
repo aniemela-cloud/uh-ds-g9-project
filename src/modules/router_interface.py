@@ -401,11 +401,11 @@ class NetworkInterface:
                     #TODO Implement timer checks and status changes for neighbors
                     if debug: print("Check dead neighbors")
                     for nb in self._neighbors:
-                        if ((nb.get_timer()+self._hello_interval)> time.monotonic()):
+                        if ((nb.get_timer()+self.get_router_dead_interval())< time.monotonic()):
                             if debug: print(f"\t This one has died: {nb.get_address()}")
                             nb.set_neighbor_state = NeighborState.DOWN
                             #TODO call for new elections
-                        if debug: print(f"\t NB: {nb.get_address()} {nb.get_neighbor_state().value} Timer: {nb.get_timer()} TF: {((nb.get_timer()+self._hello_interval)> time.monotonic())} = {nb.get_timer()+self._hello_interval} > {time.monotonic()}")
+                        if debug: print(f"\t NB: {nb.get_address()} {nb.get_neighbor_state().value} Timer: {nb.get_timer()} TF: {((nb.get_timer()+self.get_router_dead_interval()) < time.monotonic())} = {nb.get_timer()+self._hello_interval} > {time.monotonic()}")
 
 
                     #if no messages, sleep for a second
@@ -546,24 +546,11 @@ class NetworkInterface:
 
         # Is the neighbor ID from new previously unknown router
         if self._new_neighbor_condition(message):
-            # Create new neighbor
             if debug: print("New neighbor detected", message.router_id, message.router_address, "My ID", self.id)
-            nb = Neighbor(message.router_id)
-            self._neighbors.append(nb)
-            self._hello_logger.log_neighbor_created(
-                self.id,
-                self._ip_address,
-                self._port,
-                nb.get_neighbor_id(),
-                nb.get_neighbor_state().name,
-            )
-            #Create neighbor
-            nb.set_address(message.router_address)
-            nb.set_priority(message.router_priority)
-            nb.set_designated_router(message.designated_router)
-            nb.set_backup_router(message.backup_designated_router)
+            nb = self.create_neighbor(message)
+            if not nb:
+                raise("Could not create a new neighbor")
             nb.set_timer()
-
             if debug: print("\tNeighbor created: ", message.router_id, message.router_address, "\n\tDR/BDR:", message.designated_router, message.backup_designated_router)
 
             # Does it know this inteface or not
@@ -604,13 +591,15 @@ class NetworkInterface:
 
             #Does it have other DR/BDR than in this interface
             elif self._conflict_condition(message):
-                #TODO 2-WAY condition should take care of this
+                #Only for debuging bc 2-WAY condition should take care of this, change is disabled
+                #self.receive_event("NeighborChange", message)
                 if debug: 
                     print("Conflict: neighbor has other DR/BR")
-                    print("\tMy DR,BR:", self.get_designated_router(), self.get_backup_router())
-                    print("\tIts DR,BR:", message.designated_router, message.backup_designated_router)
-                #self.receive_event("NeighborChange", message)
-
+                    print("\tMy DR,BDR:", self.get_designated_router(), self.get_backup_router())
+                    print("\tIts DR,BDR:", message.designated_router, message.backup_designated_router)
+            if debug:
+                if not self._conflict_condition(message):
+                    print("\tNeighbor has same DR/BDR")
             #Nothing has changed, just update timer
             nb.set_timer()
         if debug: print("End of handling received message from", message.router_address)
@@ -624,14 +613,11 @@ class NetworkInterface:
             "received Hello announcing an existing DR or BDR",
         )
         #Create new neighbor
-        # TODO: check whether we might have existing neighbor objects in our neighbor list due to
-        # toggling to WAITING after some time spent functioning normally
-        nb = Neighbor(message.router_id)
-        self._neighbors.append(nb)
-        nb.set_address(message.router_address)
-        nb.set_priority(message.router_priority)
-        nb.set_designated_router(message.designated_router)
-        nb.set_backup_router(message.backup_designated_router)
+        # Is the neighbor ID from new previously unknown router
+        nb = self.create_neighbor(message)
+        if not nb:
+            #It was an old neighbor
+            nb = self.get_neighbor(message.router_id)
         nb.set_timer()
 
         #Set 2-way if exists
@@ -847,6 +833,26 @@ class NetworkInterface:
                 return nb
         return None
 
+    def create_neighbor(self, message:HelloMessage)->Neighbor:
+        """Creates a new neighbor or returns false for duplicate"""
+        nb = None
+        if self._new_neighbor_condition(message):
+            nb = Neighbor(message.router_id)
+            self._neighbors.append(nb)
+            nb.set_address(message.router_address)
+            nb.set_priority(message.router_priority)
+            nb.set_designated_router(message.designated_router)
+            nb.set_backup_router(message.backup_designated_router)
+
+            self._hello_logger.log_neighbor_created(
+                self.id,
+                self._ip_address,
+                self._port,
+                nb.get_neighbor_id(),
+                nb.get_neighbor_state().name,
+            )
+            return nb
+        return False
 
 # ELECTION
 
