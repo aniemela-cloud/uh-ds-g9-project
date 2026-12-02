@@ -9,6 +9,7 @@ from modules.router_neighbor import Neighbor, NeighborState
 from modules.router_connection import SocketConnection
 
 debug = 1 #Set to 1 for debugging prints
+WAIT = 4 #Sleep time
 
 class InterfaceType(Enum):
     POINTTOPOINT = 1
@@ -356,7 +357,6 @@ class NetworkInterface:
                     #initialize Hello timer
                     self._hello_timer = time.monotonic() + self._hello_interval
 
-
                 case InterfaceState.LOOPBACK:
                     pass
 
@@ -364,7 +364,7 @@ class NetworkInterface:
                     pass
 
                 case InterfaceState.WAITING:
-
+                    
                     # First, we send out hello
                     if time.monotonic() >= self._hello_timer:
                         if debug: print("Time to send a hello...")
@@ -380,6 +380,7 @@ class NetworkInterface:
                     if time.monotonic() >= self._wait_timer:
                         # the run_election_stuff will assign us a state
                         self._electionflag = True
+                        self.stop_wait_timer()
                         if debug: print("Waiting is over.")
 
 
@@ -393,21 +394,24 @@ class NetworkInterface:
                         self._hello_timer = time.monotonic() + self._hello_interval
 
                     # Second, we take in one message if there are any
-                    #TODO Limit reading to one message per loop
                     self._poll_hello()
-                    time.sleep(4)
+                    if debug: time.sleep(WAIT) #slow down while debuging
 
                     #Third, we check if any neighbor has died
                     #TODO Implement timer checks and status changes for neighbors
                     if debug: print("Check dead neighbors")
-                    #for nb in self._neighbors:
-                        #    neighbor.check_wait_timer
-                        #Ready to read more messages
+                    for nb in self._neighbors:
+                        if ((nb.get_timer()+self._hello_interval)> time.monotonic()):
+                            if debug: print(f"\t This one has died: {nb.get_address()}")
+                            nb.set_neighbor_state = NeighborState.DOWN
+                            #TODO call for new elections
+                        if debug: print(f"\t NB: {nb.get_address()} {nb.get_neighbor_state().value} Timer: {nb.get_timer()} TF: {((nb.get_timer()+self._hello_interval)> time.monotonic())} = {nb.get_timer()+self._hello_interval} > {time.monotonic()}")
+
 
                     #if no messages, sleep for a second
                     else:
                         if debug: print("Sleeping")
-                        time.sleep(4)
+                        time.sleep(WAIT)
 
                 case _:
                     raise Exception("Interface is stateless")
@@ -538,6 +542,7 @@ class NetworkInterface:
         # After bootup waiting if network has already selected leaders
         if self._backup_seen_condition(message):
             self.receive_event("BackUpSeen", message)
+            return
 
         # Is the neighbor ID from new previously unknown router
         if self._new_neighbor_condition(message):
@@ -614,7 +619,6 @@ class NetworkInterface:
     def _handle_backup_seen(self, message:HelloMessage):
         """While waiting message with leader info is received"""
         if debug: print("\tHandling BackUpSeen starts")
-        self.stop_wait_timer()
         self.set_interface_state(
             InterfaceState.DROTHER,
             "received Hello announcing an existing DR or BDR",
