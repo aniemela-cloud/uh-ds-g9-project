@@ -403,10 +403,9 @@ class NetworkInterface:
                     for nb in self._neighbors:
                         if ((nb.get_timer()+self.get_router_dead_interval())< time.monotonic()):
                             if debug: print(f"\t This one has died: {nb.get_address()}")
-                            nb.set_neighbor_state = NeighborState.DOWN
-                            #TODO call for new elections
-                        if debug: print(f"\t NB: {nb.get_address()} {nb.get_neighbor_state().value} Timer: {nb.get_timer()} TF: {((nb.get_timer()+self.get_router_dead_interval()) < time.monotonic())} = {nb.get_timer()+self._hello_interval} > {time.monotonic()}")
-
+                            if nb.get_neighbor_state() != NeighborState.DOWN:
+                                self.receive_event("KillNbr")
+                                if debug: print(f"\t It is now down.")
 
                     #if no messages, sleep for a second
                     else:
@@ -497,9 +496,12 @@ class NetworkInterface:
         return message.router_id not in self.get_neighbor_ids()
 
     def _twoway_condition(self, message:HelloMessage) -> bool:
-        """Validates if this interface is included on neighbors list"""
-        return self.get_id() in message.neighbors
-
+        """Validates if this interface is included on neighbors list
+        and it is not in down state"""
+        nb = self.get_neighbor(message.router_id)
+        if nb:
+            return (nb.get_neighbor_state().value>NeighborState.DOWN.value) and (self.get_id() in message.neighbors)
+        return False
 
     def _priority_same_condition(self, message):
         """Validates if priority has changed"""
@@ -719,9 +721,14 @@ class NetworkInterface:
             return True
         return False
 
-    def _handle_neighbor_dead():
-        #TODO not implemented yet
-        pass
+    def _handle_neighbor_dead(self):
+        """KillNbr set neighbor status to down"""
+        if debug: print("Killing a neighbor..")
+        for nb in self._neighbors:
+            if ((nb.get_timer()+self.get_router_dead_interval())< time.monotonic()):
+                nb.set_neighbor_state(NeighborState.DOWN)
+                self._electionflag = True
+                return
 
     #Methods for Hello messages
 
