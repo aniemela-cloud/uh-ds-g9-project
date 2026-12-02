@@ -217,7 +217,7 @@ first on SocketConnection.") # Throw some error
         else:
             return False
     
-    def get_message(self) -> tuple[tuple, bytes]:
+    def get_message(self) -> tuple[bytes, tuple]:
         """Read a message from the connection.
         
         Returns a tuple (sender_address, bytes), where the format

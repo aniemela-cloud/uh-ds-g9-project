@@ -12,10 +12,10 @@ class TestHelloMessage(unittest.TestCase):
     def test_from_interface_copies_expected_values(self):
         message = HelloMessage.from_interface(
             self.interface,
-            router_id="1.1.1.1",
+            router_id=1,
         )
 
-        self.assertEqual("1.1.1.1", message.router_id)
+        self.assertEqual(1, message.router_id)
         self.assertEqual(2, message.area_id)
         self.assertEqual("255.255.255.0", message.network_mask)
         self.assertEqual(2, message.hello_interval)
@@ -42,7 +42,7 @@ class TestHelloMessage(unittest.TestCase):
         with patch.object(
             self.interface, "get_neighbor_ids", return_value=["2.2.2.2", "3.3.3.3"]
         ):
-            message = HelloMessage.from_interface(self.interface, "1.1.1.1")
+            message = HelloMessage.from_interface(self.interface, 1)
 
         self.assertEqual(["2.2.2.2", "3.3.3.3"], message.neighbors)
 
@@ -50,13 +50,13 @@ class TestHelloMessage(unittest.TestCase):
 class TestHelloEncoding(unittest.TestCase):
     def test_round_trip_with_neighbors(self):
         message = HelloMessage(
-            router_id="1.1.1.1",
+            router_id=1,
             area_id=2,
             network_mask="255.255.255.0",
             hello_interval=11,
             router_priority=8,
             router_dead_interval=41,
-            neighbors=["2.2.2.2", "3.3.3.3"],
+            neighbors=[2, 3],
         )
 
         packet = message.to_bytes()

@@ -11,7 +11,7 @@ class TestRouterInterface(unittest.TestCase):
     def setUp(self):
         self.nw_if = NetworkInterface(10)
         self.msg_ok = HelloMessage(
-        router_id="192.168.1.10",
+        router_id=9,
         area_id=2,
         network_mask="255.255.255.0",
         hello_interval=2,
@@ -98,49 +98,53 @@ class TestRouterInterface(unittest.TestCase):
         self.nw_if.new_interface(1,4,"config_test.ini", start_interface=False)
 
         msg_diff_values = HelloMessage(
-        router_id="192.168.1.12",
+        router_id=11,
         area_id=2,
         network_mask="255.255.255.0",
         hello_interval=2,
         router_priority=2,
         router_dead_interval=499
         )
-
+        msg_diff_values.router_address = "192.168.1.12"
         self.assertTrue(self.nw_if._match_config_condition(self.msg_ok))
         self.assertFalse(self.nw_if._match_config_condition(msg_diff_values))
 
 
     def test_dr_backup_seen_condition(self):
         msg_dr = HelloMessage(
-        router_id="192.168.1.12",
+        router_id=11,
         area_id=2,
         network_mask="255.255.255.0",
         hello_interval=2,
         router_priority=2,
         router_dead_interval=4,
         designated_router= "192.168.1.12",
-        backup_designated_router= "0.0.0.0"
+        backup_designated_router= "0.0.0.0",
+        neighbors=[10]
         )
+        msg_dr.router_address = msg_dr.designated_router
         self.nw_if.set_interface_state(InterfaceState.WAITING)
         self.assertTrue(self.nw_if._backup_seen_condition(msg_dr))
 
     def test_bdr_backup_seen_condition(self):
         msg_bdr = HelloMessage(
-        router_id="192.168.1.12",
+        router_id=11,
         area_id=2,
         network_mask="255.255.255.0",
         hello_interval=2,
         router_priority=2,
         router_dead_interval=4,
         designated_router= "0.0.0.0",
-        backup_designated_router= "192.168.1.12"
+        backup_designated_router= "192.168.1.12",
+        neighbors=[10]
         )
+        msg_bdr.router_address = "192.168.1.12"
         self.nw_if.set_interface_state(InterfaceState.WAITING)
         self.assertTrue(self.nw_if._backup_seen_condition(msg_bdr))
 
     def test_bdr_backup_seen_not_waiting_condition(self):
         msg_bdr = HelloMessage(
-        router_id="192.168.1.12",
+        router_id=11,
         area_id=2,
         network_mask="255.255.255.0",
         hello_interval=2,
@@ -149,6 +153,7 @@ class TestRouterInterface(unittest.TestCase):
         designated_router= "0.0.0.0",
         backup_designated_router= "192.168.1.12"
         )
+        msg_bdr.router_address = "192.168.1.12"
         self.nw_if.set_interface_state(InterfaceState.LOOPBACK)
         self.assertFalse(self.nw_if._backup_seen_condition(msg_bdr))
 
@@ -157,9 +162,9 @@ class TestRouterInterface(unittest.TestCase):
 
     def test_not_new_neighbor_condition(self):
         """Old known neighbor"""
-        nb = Neighbor("192.168.1.10")
+        nb = Neighbor(9)
         self.nw_if._neighbors.append(nb)
-        self.assertTrue(self.nw_if._new_neighbor_condition(self.msg_ok))
+        self.assertFalse(self.nw_if._new_neighbor_condition(self.msg_ok))
 
     def test_empty_new_neighbor_condition(self):
         """Interface has no neighbors yet"""
@@ -168,20 +173,21 @@ class TestRouterInterface(unittest.TestCase):
 
     def test_ok_twoway_condition(self):
         msg_nb = HelloMessage(
-        router_id="192.168.1.12",
+        router_id=11,
         area_id=2,
         network_mask="255.255.255.0",
         hello_interval=2,
         router_priority=2,
         router_dead_interval=4,
-        neighbors= ["192.168.1.1", "192.168.1.4"]
+        neighbors= [10, 9]
         )
+        msg_nb.router_address = "192.168.1.12"
         self.nw_if.set_address("192.168.1.1", "255.255.255.0")
         self.assertTrue(self.nw_if._twoway_condition(msg_nb))
 
     def test_nok_twoway_condition(self):
         msg_nb = HelloMessage(
-        router_id="192.168.1.12",
+        router_id=11,
         area_id=2,
         network_mask="255.255.255.0",
         hello_interval=2,
@@ -189,11 +195,12 @@ class TestRouterInterface(unittest.TestCase):
         router_dead_interval=4,
         neighbors= []
         )
+        msg_nb.router_address = "192.168.1.12"
         self.nw_if.set_address("192.168.1.1", "255.255.255.0")
         self.assertFalse(self.nw_if._twoway_condition(msg_nb))
 
     def test_priority_same_condition(self):
-        nb = Neighbor("192.168.1.10")
+        nb = Neighbor(9)
         self.nw_if._neighbors.append(nb)
         nb.set_priority(2)
         self.assertTrue(self.nw_if._priority_same_condition(self.msg_ok))
@@ -220,7 +227,7 @@ class TestRouterInterface(unittest.TestCase):
 
     def test_conflict_condition(self):
         msg_dr = HelloMessage(
-        router_id="192.168.1.10",
+        router_id=10,
         area_id=2,
         network_mask="255.255.255.0",
         hello_interval=2,
@@ -229,6 +236,7 @@ class TestRouterInterface(unittest.TestCase):
         designated_router= "192.168.1.33",
         backup_designated_router= "192.168.1.11"
         )
+        msg_dr.router_address = "192.168.1.1"
         self.nw_if.set_designated_router("192.168.1.33")
         self.nw_if.set_backup_router("192.168.1.11")
         self.assertTrue(self.nw_if._conflict_condition(msg_dr))
@@ -243,7 +251,7 @@ class TestRouterInterface(unittest.TestCase):
         self.nw_if.set_router_priority(2)
         self.nw_if.set_router_dead_interval(4)
         self.nw_if._handle_received_message(self.msg_ok)
-        self.assertIn("192.168.1.10", self.nw_if.get_neighbor_ids())
+        self.assertIn(9, self.nw_if.get_neighbor_ids())
 
     def test_handle_backup_seen(self):
         msg_dr = HelloMessage(
@@ -257,18 +265,19 @@ class TestRouterInterface(unittest.TestCase):
         backup_designated_router= "10.10.10.10",
         neighbors= [10,2,44]
         )
+        msg_dr.router_address = msg_dr.backup_designated_router
         self.nw_if._handle_backup_seen(msg_dr)
         self.assertEqual(self.nw_if._interface_state, InterfaceState.DROTHER)
         self.assertIn(3, self.nw_if.get_neighbor_ids())
 
     def test_handle_twoway(self):
-        nb = Neighbor("192.168.1.10")
+        nb = Neighbor(self.msg_ok.router_id)
         self.nw_if._neighbors.append(nb)
         self.nw_if._handle_twoway(self.msg_ok)
         self.assertEqual(nb.get_neighbor_state(), NeighborState.TWO_WAY)
 
     def test_handle_neighbor_change(self):
-        nb = Neighbor("192.168.1.10")
+        nb = Neighbor(self.msg_ok.router_id)
         self.nw_if._neighbors.append(nb)
         self.assertEqual(nb.get_neighbor_id(),self.msg_ok.router_id)
         self.nw_if._handle_neighbor_change(self.msg_ok)
