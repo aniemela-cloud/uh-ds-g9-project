@@ -507,7 +507,7 @@ class NetworkInterface:
 # Methods for MESSAGE HANDLING
 
     def _handle_received_message(self, message:HelloMessage):
-        if debug: print("Handling received message")
+        if debug: print("Handling received message, from", message.router_address)
         #Init sender neighbor
         nb = None
 
@@ -563,7 +563,7 @@ class NetworkInterface:
             if debug: print("End of trigger")
 
         else:
-            if debug: print("OLD neighbor detected")
+            if debug: print("OLD neighbor detected, id:", message.router_id, "neighbors:", self.get_neighbor_ids())
 
             #This is a known neighbor
             nb = self.get_neighbor(message.router_id)
@@ -594,7 +594,7 @@ class NetworkInterface:
 
             #Nothing has changed, just update timer
             nb.set_timer()
-        if debug: print("End of handling received message")
+        if debug: print("End of handling received message from", message.router_address)
 
 
     def _handle_backup_seen(self, message:HelloMessage):
