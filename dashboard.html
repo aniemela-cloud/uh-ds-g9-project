@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Router activity</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        color: #172033;
+        background: #f4f6fa;
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        max-width: 1100px;
+        margin: 0 auto;
+        padding: 32px 20px;
+      }
+
+      header, .toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+
+      h1 { margin: 0; font-size: 1.6rem; }
+      .subtitle { margin: 8px 0 24px; color: #68758a; }
+
+      .panel {
+        overflow: hidden;
+        border: 1px solid #e1e6ef;
+        border-radius: 12px;
+        background: #fff;
+        box-shadow: 0 4px 18px #1720330a;
+      }
+
+      .toolbar {
+        padding: 16px 20px;
+        border-bottom: 1px solid #e9edf3;
+      }
+
+      .toolbar h2 { margin: 0; font-size: 1rem; }
+      .meta, label { color: #68758a; font-size: 0.85rem; }
+      .status {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #20a36a;
+      }
+
+      .status.error .dot { background: #d33b45; }
+
+      .table-wrap { overflow-x: auto; }
+      table { width: 100%; border-collapse: collapse; text-align: left; }
+      th, td { padding: 13px 20px; border-bottom: 1px solid #edf0f5; }
+      th {
+        color: #68758a;
+        background: #fafbfc;
+        font-size: 0.72rem;
+        font-weight: 650;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+
+      .sort-button {
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        letter-spacing: inherit;
+        text-transform: inherit;
+        cursor: pointer;
+      }
+
+      .sort-button:hover { color: #263650; }
+      .sort-arrow { margin-left: 4px; }
+
+      td { font-size: 0.9rem; }
+      tbody tr:last-child td { border-bottom: 0; }
+      .time { color: #68758a; white-space: nowrap; font-variant-numeric: tabular-nums; }
+      .event { color: #263650; font-weight: 600; white-space: nowrap; }
+      .details { color: #536178; }
+      tr.latest-election { background: #f7f9fd; }
+      tr.latest-election td:first-child { box-shadow: inset 3px 0 #5478ae; }
+      .role-badge {
+        display: inline-block;
+        margin: 0 6px 0 10px;
+        padding: 3px 7px;
+        border-radius: 5px;
+        font-size: 0.7rem;
+        font-weight: 700;
+        vertical-align: middle;
+      }
+
+      .role-badge.dr { color: #805600; background: #fff0c2; }
+      .role-badge.bdr { color: #24558e; background: #dcecff; }
+      .role-address { color: #263650; font-weight: 650; white-space: nowrap; }
+      .empty { padding: 40px 20px; color: #68758a; text-align: center; }
+
+      @media (max-width: 600px) {
+        body { padding: 22px 12px; }
+        th, td { padding: 11px 12px; }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Router activity</h1>
+      <span id="status" class="status" role="status" aria-live="polite">
+        <span class="dot"></span><span id="status-text">Connecting</span>
+      </span>
+    </header>
+    <p class="subtitle">Neighbor additions and DR/BDR election activity from the router log.</p>
+
+    <section class="panel" aria-labelledby="activity-title">
+      <div class="toolbar">
+        <h2 id="activity-title">Recent activity <span id="count" class="meta"></span></h2>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th id="time-header" aria-sort="descending">
+                <button id="time-sort" class="sort-button" type="button" aria-label="Sort oldest first" title="Sort oldest first">
+                  Time <span class="sort-arrow" aria-hidden="true">↓</span>
+                </button>
+              </th>
+              <th id="event-header" aria-sort="none">
+                <button id="event-sort" class="sort-button" type="button" aria-label="Sort events A to Z" title="Sort events A to Z">
+                  Event <span class="sort-arrow" aria-hidden="true">↕</span>
+                </button>
+              </th>
+              <th>Details</th>
+            </tr>
+          </thead>
+          <tbody id="events"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <script>
+      const eventsElement = document.querySelector("#events");
+      const countElement = document.querySelector("#count");
+      const statusElement = document.querySelector("#status");
+      const statusTextElement = document.querySelector("#status-text");
+      const timeHeaderElement = document.querySelector("#time-header");
+      const timeSortButton = document.querySelector("#time-sort");
+      const eventHeaderElement = document.querySelector("#event-header");
+      const eventSortButton = document.querySelector("#event-sort");
+      const timeSortArrowElement = timeSortButton.querySelector(".sort-arrow");
+      const eventSortArrowElement = eventSortButton.querySelector(".sort-arrow");
+      let allEvents = [];
+      let newestFirst = true;
+      let eventsAZ = true;
+      let sortColumn = "time";
+
+      function parseLine(line) {
+        const match = line.match(/^(\S+)\s+(.*)$/);
+        if (!match) return null;
+
+        const [, timestamp, message] = match;
+        let event = "Router event";
+        let details = message;
+        let type = "other";
+        let leaders = null;
+        let fields;
+
+        if ((fields = message.match(/^Created neighbor id=(\S+) interface=(\S+).* state=(\S+)$/))) {
+          event = "Neighbor added";
+          type = "neighbor";
+          details = `Router ${fields[1]} on interface ${fields[2]} - state ${fields[3]}`;
+        } else if ((fields = message.match(/^Updated neighbor id=(\S+) interface=(\S+).* changes=(.*)$/))) {
+          event = "Neighbor updated";
+          type = "neighbor";
+          details = `Router ${fields[1]} - ${fields[3]}`;
+        } else if ((fields = message.match(/^Neighbor id=(\S+) interface=(\S+).* state=(\S+) reason=(.*)$/))) {
+          event = "Neighbor state";
+          type = "neighbor";
+          details = `Router ${fields[1]} - ${fields[3].replace("->", " to ")} - ${fields[4]}`;
+        } else if (message.startsWith("Starting DR/BDR election")) {
+          event = "Election started";
+          type = "election";
+          details = message.replace("Starting DR/BDR election on ", "");
+        } else if ((fields = message.match(/^Election result on interface (\S+).* designated_router=(\S+) backup_designated_router=(\S+) state=(\S+)$/))) {
+          event = "Election result";
+          type = "election";
+          details = `Interface ${fields[1]} - DR ${fields[2]} - BDR ${fields[3]} - ${fields[4]}`;
+          leaders = { interfaceId: fields[1], dr: fields[2], bdr: fields[3], state: fields[4] };
+        } else if ((fields = message.match(/^Election failed on interface (\S+).* reason=(.*)$/))) {
+          event = "Election failed";
+          type = "election";
+          details = `Interface ${fields[1]} - ${fields[2]}`;
+        } else if (message.startsWith("Interface ") && /(state|status)=/.test(message)) {
+          event = "Interface state";
+          type = "interface";
+          details = message.replace(/^Interface \S+\s*/, "");
+        } else if (message.startsWith("Received Hello") || message.startsWith("Sent Hello")) {
+          event = message.startsWith("Received") ? "Hello received" : "Hello sent";
+          type = "hello";
+          fields = message.match(/router_id=(\S+).*neighbors=(.*)$/);
+          details = fields ? `Router ${fields[1]} - neighbors ${fields[2]}` : message;
+        } else if (message.startsWith("Ignored Hello")) {
+          event = "Hello ignored";
+          type = "hello";
+          details = message.replace(/^Ignored Hello\s*/, "");
+        } else if (message.startsWith("Failed ")) {
+          event = "Error";
+          type = "error";
+        }
+
+        return { timestamp: timestamp.replace("T", " "), event, details, type, leaders };
+      }
+
+      function renderEvents() {
+        const latestElection = [...allEvents].reverse().find(item => item.event === "Election result");
+        const visibleEvents = allEvents
+          .filter(item => item.event === "Neighbor added" || item.type === "election")
+          .slice(-30);
+        if (sortColumn === "event") {
+          if (newestFirst) visibleEvents.reverse();
+          visibleEvents.sort((left, right) => {
+            const comparison = left.event.localeCompare(right.event);
+            return eventsAZ ? comparison : -comparison;
+          });
+        } else if (newestFirst) {
+          visibleEvents.reverse();
+        }
+
+        countElement.textContent = `(${visibleEvents.length})`;
+        eventsElement.replaceChildren();
+
+        if (visibleEvents.length === 0) {
+          const row = document.createElement("tr");
+          const cell = document.createElement("td");
+          cell.colSpan = 3;
+          cell.className = "empty";
+          cell.textContent = "No matching events yet.";
+          row.append(cell);
+          eventsElement.append(row);
+          return;
+        }
+
+        for (const item of visibleEvents) {
+          const row = document.createElement("tr");
+          if (item === latestElection) row.className = "latest-election";
+
+          const timeCell = document.createElement("td");
+          timeCell.className = "time";
+          timeCell.textContent = item.timestamp;
+
+          const eventCell = document.createElement("td");
+          eventCell.className = "event";
+          eventCell.textContent = item.event;
+
+          const detailsCell = document.createElement("td");
+          detailsCell.className = "details";
+          if (item === latestElection && item.leaders) {
+            detailsCell.append(`Interface ${item.leaders.interfaceId}`);
+            for (const [role, address, roleClass] of [
+              ["DR", item.leaders.dr, "dr"],
+              ["BDR", item.leaders.bdr, "bdr"],
+            ]) {
+              const badge = document.createElement("span");
+              badge.className = `role-badge ${roleClass}`;
+              badge.textContent = role;
+              const value = document.createElement("strong");
+              value.className = "role-address";
+              value.textContent = address;
+              detailsCell.append(badge, value);
+            }
+            detailsCell.append(` - ${item.leaders.state}`);
+          } else {
+            detailsCell.textContent = item.details;
+          }
+
+          row.append(timeCell, eventCell, detailsCell);
+          eventsElement.append(row);
+        }
+      }
+
+      async function refreshLog() {
+        try {
+          const response = await fetch(`/logs/hello.log?${Date.now()}`, {
+            cache: "no-store",
+          });
+          if (!response.ok) {
+            throw new Error(`Log request failed: HTTP ${response.status}`);
+          }
+
+          const contents = await response.text();
+          allEvents = contents.split(/\r?\n/).map(parseLine).filter(Boolean);
+          renderEvents();
+          statusElement.classList.remove("error");
+          statusTextElement.textContent = `Live - updated ${new Date().toLocaleTimeString()}`;
+        } catch (error) {
+          statusElement.classList.add("error");
+          statusTextElement.textContent = error.message;
+        }
+      }
+
+      timeSortButton.addEventListener("click", () => {
+        if (sortColumn === "time") newestFirst = !newestFirst;
+        sortColumn = "time";
+        timeHeaderElement.setAttribute("aria-sort", newestFirst ? "descending" : "ascending");
+        eventHeaderElement.setAttribute("aria-sort", "none");
+        timeSortArrowElement.textContent = newestFirst ? "↓" : "↑";
+        eventSortArrowElement.textContent = "↕";
+        const nextSort = newestFirst ? "oldest" : "latest";
+        timeSortButton.setAttribute("aria-label", `Sort ${nextSort} first`);
+        timeSortButton.title = `Sort ${nextSort} first`;
+        eventSortButton.setAttribute("aria-label", `Sort events ${eventsAZ ? "A to Z" : "Z to A"}`);
+        eventSortButton.title = `Sort events ${eventsAZ ? "A to Z" : "Z to A"}`;
+        renderEvents();
+      });
+
+      eventSortButton.addEventListener("click", () => {
+        if (sortColumn === "event") eventsAZ = !eventsAZ;
+        sortColumn = "event";
+        timeHeaderElement.setAttribute("aria-sort", "none");
+        eventHeaderElement.setAttribute("aria-sort", eventsAZ ? "ascending" : "descending");
+        timeSortArrowElement.textContent = "↕";
+        eventSortArrowElement.textContent = eventsAZ ? "↑" : "↓";
+        timeSortButton.setAttribute("aria-label", `Sort by time, ${newestFirst ? "newest" : "oldest"} first`);
+        timeSortButton.title = `Sort by time, ${newestFirst ? "newest" : "oldest"} first`;
+        const nextSort = eventsAZ ? "Z to A" : "A to Z";
+        eventSortButton.setAttribute("aria-label", `Sort events ${nextSort}`);
+        eventSortButton.title = `Sort events ${nextSort}`;
+        renderEvents();
+      });
+
+      refreshLog();
+      window.setInterval(refreshLog, 1000);
+    </script>
+  </body>
+</html>

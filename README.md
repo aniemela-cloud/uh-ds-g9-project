@@ -26,6 +26,21 @@ operation. Each router manages its own neighbor table.
 
 [HelloLogExample](/Documentation/HelloLogExample.md)
 
+## Live dashboard
+
+The dashboard displays neighbor additions and DR/BDR election events from `logs/hello.log`. It refreshes the log once per second.
+
+1. From the repository root, start the static web server in one terminal:
+
+   ```sh
+   python3 -m http.server 8000
+   ```
+
+2. Open [http://localhost:8000/dashboard.html](http://localhost:8000/dashboard.html).
+3. In a separate terminal, run the router application as usual. Keep both processes running while viewing the dashboard.
+
+The web server only serves the dashboard and log file; it does not start the router or run an election. Stop the server with `Ctrl+C`.
+
 ## Reference
 
 RFC 2328: OSPF Version 2: [https://www.rfc-editor.org/info/rfc2328/](https://www.rfc-editor.org/info/rfc2328/)
