@@ -395,7 +395,7 @@ class NetworkInterface:
 
                     # Second, we take in one message if there are any
                     self._poll_hello()
-                    if debug: time.sleep(WAIT) #slow down while debuging
+#                    if debug: time.sleep(WAIT) #slow down while debuging
 
                     #Third, we check if any neighbor has died
                     #TODO Implement timer checks and status changes for neighbors
