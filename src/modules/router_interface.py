@@ -401,11 +401,11 @@ class NetworkInterface:
                     #TODO Implement timer checks and status changes for neighbors
                     if debug: print("Check dead neighbors")
                     for nb in self._neighbors:
-                        if ((nb.get_timer()+self._hello_interval)> time.monotonic()):
+                        if ((nb.get_timer()+self.get_router_dead_interval())< time.monotonic()):
                             if debug: print(f"\t This one has died: {nb.get_address()}")
                             nb.set_neighbor_state = NeighborState.DOWN
                             #TODO call for new elections
-                        if debug: print(f"\t NB: {nb.get_address()} {nb.get_neighbor_state().value} Timer: {nb.get_timer()} TF: {((nb.get_timer()+self._hello_interval)> time.monotonic())} = {nb.get_timer()+self._hello_interval} > {time.monotonic()}")
+                        if debug: print(f"\t NB: {nb.get_address()} {nb.get_neighbor_state().value} Timer: {nb.get_timer()} TF: {((nb.get_timer()+self.get_router_dead_interval()) < time.monotonic())} = {nb.get_timer()+self._hello_interval} > {time.monotonic()}")
 
 
                     #if no messages, sleep for a second
@@ -548,6 +548,8 @@ class NetworkInterface:
         if self._new_neighbor_condition(message):
             if debug: print("New neighbor detected", message.router_id, message.router_address, "My ID", self.id)
             nb = self.create_neighbor(message)
+            if not nb:
+                raise("Could not create a new neighbor")
             nb.set_timer()
             if debug: print("\tNeighbor created: ", message.router_id, message.router_address, "\n\tDR/BDR:", message.designated_router, message.backup_designated_router)
 
