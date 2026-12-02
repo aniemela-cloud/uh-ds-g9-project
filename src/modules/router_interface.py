@@ -8,7 +8,7 @@ import ipaddress
 from modules.router_neighbor import Neighbor, NeighborState
 from modules.router_connection import SocketConnection
 
-debug = 1 #Set to 1 for debugging 
+debug = 1 #Set to 1 for debugging prints
 
 class InterfaceType(Enum):
     POINTTOPOINT = 1
@@ -77,12 +77,12 @@ class NetworkInterface:
         self._port = None
         self._destination_ip = "0.0.0.0"
         self._area_id = 0 #Documentation says 32bit 0.0.0.0?
-        self._hello_interval = 10
-        self._router_dead_interval = 40
         self._router_priority = 0
         self._networkconnection = None
 
-        #Timers are set at method _interface_up()
+        #Timers
+        self._hello_interval = 10
+        self._router_dead_interval = 40
         self._hello_timer = None
         self._wait_timer = None
         self._receive_hello_timer = None
@@ -90,7 +90,7 @@ class NetworkInterface:
         self._designated_router = "0.0.0.0"
         self._backup_designated_router = "0.0.0.0"
 
-        self._neighbors = [] #List of neighbor instances NOT READY
+        self._neighbors = []
         self._counter = 0
         self._hello_logger = HelloLogger()
         self._electionflag = False
@@ -479,10 +479,6 @@ class NetworkInterface:
         else:
             return False
 
-    def _my_message_condition(self, message:HelloMessage) -> bool:
-        """Validates if Hello message my own"""
-        return message.router_id == self.get_id()
-
     def _new_neighbor_condition(self, message:HelloMessage) -> bool:
         """Validates if Hello message has a new (unknown) neighbor ID"""
         return message.router_id not in self.get_neighbor_ids()
@@ -536,7 +532,7 @@ class NetworkInterface:
         # Is the neighbor ID from new previously unknown router
         if self._new_neighbor_condition(message):
             # Create new neighbor
-            if debug: print("New neighbor detected", message.router_id, message.router_address)
+            if debug: print("New neighbor detected", message.router_id, message.router_address, "My ID", self.id)
             nb = Neighbor(message.router_id)
             self._neighbors.append(nb)
             self._hello_logger.log_neighbor_created(
@@ -553,7 +549,7 @@ class NetworkInterface:
             nb.set_backup_router(message.backup_designated_router)
             nb.set_timer()
 
-            if debug: print("\tNeighbor created: ", message.router_id, message.router_address)
+            if debug: print("\tNeighbor created: ", message.router_id, message.router_address, "\n\tDR/BDR:", message.designated_router, message.backup_designated_router)
 
             # Does it know this inteface or not
             if self._twoway_condition(message):
@@ -676,9 +672,7 @@ class NetworkInterface:
         #Update TTL
         nb.set_timer()
         #Run election with updated data
-        #TODO Exception: Election error: No eligible routers found
         self._electionflag = True
-        if debug: print("Election is done.")
         return
 
     def _handle_twoway(self, message):
