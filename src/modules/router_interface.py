@@ -366,6 +366,7 @@ class NetworkInterface:
                     if time.monotonic() >= self._wait_timer:
                         # the run_election_stuff will assign us a state
                         self._electionflag = True
+                        if debug: print("Waiting is over.")
 
                     #In case state changed, initialize Hello timer
                     if self._interface_state != InterfaceState.WAITING:
@@ -379,8 +380,7 @@ class NetworkInterface:
                         self._send_hello()
                         # Reset timer
                         self._hello_timer = time.monotonic() + self._hello_interval
-                        if debug:
-                            print("Sent message")
+                        #if debug: print("Sent message")
                             #break #Stop to send only one message
 
                     # Second, we take in one message if there are any
@@ -501,7 +501,8 @@ class NetworkInterface:
 
     def _conflict_condition(self, message):
         """Does it have other DR/BDR than in this interface"""
-        return (message.designated_router == self.get_designated_router() and message.backup_designated_router == self.get_backup_router())
+        return not (message.designated_router == self.get_designated_router() and
+                 message.backup_designated_router == self.get_backup_router())
 
 
 # Methods for MESSAGE HANDLING
@@ -589,8 +590,12 @@ class NetworkInterface:
 
             #Does it have other DR/BDR than in this interface
             elif self._conflict_condition(message):
-                if debug: print("TRIGGER NeigborChange (old nb), conflict")
-                self.receive_event("NeighborChange", message)
+                #TODO 2-WAY condition should take care of this
+                if debug: 
+                    print("Conflict: neighbor has other DR/BR")
+                    print("\tMy DR,BR:", self.get_designated_router(), self.get_backup_router())
+                    print("\tIts DR,BR:", message.designated_router, message.backup_designated_router)
+                #self.receive_event("NeighborChange", message)
 
             #Nothing has changed, just update timer
             nb.set_timer()
@@ -626,17 +631,14 @@ class NetworkInterface:
             nb.get_neighbor_state().name,
         )
         #then go towards election
-        #TODO Raises Election error: No eligible routers found.
         self._handle_neighbor_change(message)
 
     def _handle_neighbor_change(self, message: HelloMessage)->bool:
         """Updating changed neighbor data and triggering election"""
-        #TODO my own messages
-
 
         if debug: print("Neighbor change starts")
         nb = self.get_neighbor(message.router_id)
-        print("Neighbor instance found? ", nb.get_neighbor_id())
+#        if debug: print("Neighbor instance found? ", nb.get_neighbor_id())
         if not isinstance(nb, Neighbor):
             raise Exception("Non-existing neighbor.")
         previous_address = nb.get_address()
