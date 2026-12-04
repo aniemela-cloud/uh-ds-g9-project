@@ -54,11 +54,13 @@ flowchart TB
     Net@{ "shape": "datastore", "label":"Broadcast network" }
     D((Node 4))
     E((Node 5))
+    F((Node 6))
     A == Hello ==> Net
     Net --> B
     Net --> C
     Net --> D 
-    Net-->E
+    Net --> E
+    Net --> F
 ```
 
 ## Adjacencies After Designated Router and Backup Designated Router Selection
