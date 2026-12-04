@@ -600,7 +600,7 @@ class NetworkInterface:
                     print("Conflict: neighbor has other DR/BR")
                     print("\tMy DR,BDR:", self.get_designated_router(), self.get_backup_router())
                     print("\tIts DR,BDR:", message.designated_router, message.backup_designated_router)
-            if debug:
+            if debug_less:
                 if not self._conflict_condition(message):
                     if debug_less: print("\tNeighbor has same DR/BDR")
             #Nothing has changed, just update timer
