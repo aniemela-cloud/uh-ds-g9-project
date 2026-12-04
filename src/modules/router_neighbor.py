@@ -100,6 +100,9 @@ class Neighbor:
         self._timer = time.monotonic()
         return True
 
+    def get_timer(self)->time:
+        return self._timer
+
     def receive_event(self, neighbor_event):
         pass
     def _hello_received(self):
