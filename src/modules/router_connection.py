@@ -173,6 +173,8 @@ leave_multicast() before attempting a second join.")
         # travel. 
         self._sendsock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 
                               self.get_multicast_ttl())
+        self._sendsock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP,
+                                  0)
     
     def leave_multicast(self) -> bool:
         """Leaves the multicast group if one has been joined.
