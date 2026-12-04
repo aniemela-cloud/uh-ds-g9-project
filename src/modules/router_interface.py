@@ -8,8 +8,9 @@ import ipaddress
 from modules.router_neighbor import Neighbor, NeighborState
 from modules.router_connection import SocketConnection
 
-debug = 1 #Set to 1 for debugging prints
-WAIT = 4 #Sleep time
+debug = 0 #Set to 1 for debugging prints
+debug_less = 1
+WAIT = 1 #Sleep time
 
 class InterfaceType(Enum):
     POINTTOPOINT = 1
@@ -399,14 +400,12 @@ class NetworkInterface:
 
                     # Third, check whether any neighbor has died.
                     if debug: print("Check dead neighbors")
-                    now = time.monotonic()
-                    if any(
-                        nb.get_neighbor_state() != NeighborState.DOWN
-                        and nb.get_timer() is not None
-                        and nb.get_timer() + self.get_router_dead_interval() < now
-                        for nb in self._neighbors
-                    ):
-                        self.receive_event("KillNbr")
+                    for nb in self._neighbors:
+                        if ((nb.get_timer()+self.get_router_dead_interval())< time.monotonic()):
+                            if debug: print(f"\t This one has died: {nb.get_address()}")
+                            if nb.get_neighbor_state() != NeighborState.DOWN:
+                                self.receive_event("KillNbr")
+                                if debug: print(f"\t It is now down.")
 
                     #if no messages, sleep for a second
                     else:
@@ -524,7 +523,7 @@ class NetworkInterface:
 # Methods for MESSAGE HANDLING
 
     def _handle_received_message(self, message:HelloMessage):
-        if debug: print("Handling received message, from", message.router_address)
+        if debug_less: print("Handling received message, from", message.router_id, message.router_address)
         #Init sender neighbor
         nb = None
 
@@ -596,13 +595,13 @@ class NetworkInterface:
             elif self._conflict_condition(message):
                 #Only for debuging bc 2-WAY condition should take care of this, change is disabled
                 #self.receive_event("NeighborChange", message)
-                if debug: 
+                if debug_less: 
                     print("Conflict: neighbor has other DR/BR")
                     print("\tMy DR,BDR:", self.get_designated_router(), self.get_backup_router())
                     print("\tIts DR,BDR:", message.designated_router, message.backup_designated_router)
-            if debug:
+            if debug_less:
                 if not self._conflict_condition(message):
-                    print("\tNeighbor has same DR/BDR")
+                    if debug_less: print("\tNeighbor has same DR/BDR")
             #Nothing has changed, just update timer
             nb.set_timer()
         if debug: print("End of handling received message from", message.router_address)
