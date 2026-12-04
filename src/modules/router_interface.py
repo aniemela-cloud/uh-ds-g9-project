@@ -402,11 +402,12 @@ class NetworkInterface:
                     #TODO Implement timer checks and status changes for neighbors
                     if debug: print("Check dead neighbors")
                     for nb in self._neighbors:
-                        if ((nb.get_timer()+self.get_router_dead_interval())< time.monotonic()):
+                        if ((nb.get_timer()+self.get_router_dead_interval())< time.monotonic()
+                            and nb.get_neighbor_state() != NeighborState.DOWN):
                             if debug_less: print(f"\t This one has died: {nb.get_address()}")
-                            if nb.get_neighbor_state() != NeighborState.DOWN:
-                                self.receive_event("KillNbr")
-                                if debug_less: print(f"\t It is now down.")
+#                            if nb.get_neighbor_state() != NeighborState.DOWN:
+                            self.receive_event("KillNbr")
+                            if debug_less: print(f"\t It is now down.")
 
                     #if no messages, sleep for a second
                     else:
