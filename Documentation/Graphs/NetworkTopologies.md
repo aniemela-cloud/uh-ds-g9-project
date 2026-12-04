@@ -77,13 +77,16 @@ flowchart TB
     C(("Node 3 <br>[DR]"))
     %%Net@{ "shape": "datastore", "label":"Broadcast network" }
     D((Node 4))
+    F((Node 6))
     E(("Node 5 <br>[BDR]"))
     C --- A
     C --- B
     C --- D
+    C --- F
     A -.- E
     B -.- E
     D -.- E
+    F -.- E
     C === E
 ```
 
