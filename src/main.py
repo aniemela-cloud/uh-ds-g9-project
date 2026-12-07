@@ -1,8 +1,15 @@
 import time
 from modules.router_interface import NetworkInterface
+from argparse import ArgumentParser
 
-net_if = NetworkInterface(1) #Give an unique id
-config_file = "config1.ini"
+parser = ArgumentParser(description="DistSys project G9 node")
+parser.add_argument('-i','--id',type=int,default=1,help="Router ID for this node")
+parser.add_argument('config',default="config1.ini",type=str,help="The name of the config file found in the config directory, e.g. 'config1.ini'")
+
+args = parser.parse_args()
+print(f"Starting node with router id {args.id} using config {args.config}")
+net_if = NetworkInterface(args.id) #Give an unique id
+config_file = args.config
 net_if.new_interface(2, 4, config_file, True) #interface_type, ip_version, config_file
 #net_if._interface_up()
 
