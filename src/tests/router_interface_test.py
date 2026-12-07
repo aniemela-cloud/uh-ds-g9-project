@@ -306,5 +306,53 @@ class TestRouterInterface(unittest.TestCase):
         self.assertEqual(nb.get_priority(),self.msg_ok.router_priority)
 
     def test_handle_neighbor_dead(self):
-        pass
+        self.nw_if.set_router_dead_interval(4)
+        neighbors = []
+        for neighbor_id, address in (
+            (2, "192.168.1.2"),
+            (3, "192.168.1.3"),
+            (4, "192.168.1.4"),
+        ):
+            neighbor = Neighbor(neighbor_id)
+            neighbor.set_address(address)
+            neighbor.set_neighbor_state(NeighborState.TWO_WAY)
+            neighbors.append(neighbor)
+        self.nw_if._neighbors = neighbors
+
+        with patch(
+            "modules.router_neighbor.time.monotonic",
+            side_effect=[0, 0, 3],
+        ):
+            for neighbor in neighbors:
+                neighbor.set_timer()
+
+        with patch(
+            "modules.router_interface.time.monotonic",
+            return_value=5,
+        ), patch.object(
+            self.nw_if._hello_logger,
+            "log_neighbor_status",
+        ) as log_neighbor_status:
+            self.nw_if._handle_neighbor_dead()
+
+            self.assertEqual(
+                [neighbor.get_neighbor_state() for neighbor in neighbors],
+                [
+                    NeighborState.DOWN,
+                    NeighborState.DOWN,
+                    NeighborState.TWO_WAY,
+                ],
+            )
+            self.assertTrue(self.nw_if._electionflag)
+            self.assertEqual(log_neighbor_status.call_count, 2)
+            self.assertCountEqual(
+                [call.args[3] for call in log_neighbor_status.call_args_list],
+                [2, 3],
+            )
+            for call in log_neighbor_status.call_args_list:
+                self.assertEqual(call.args[4:6], ("TWO_WAY", "DOWN"))
+                self.assertEqual(call.args[6], "Hello dead interval expired")
+
+            self.nw_if._handle_neighbor_dead()
+            self.assertEqual(log_neighbor_status.call_count, 2)
 

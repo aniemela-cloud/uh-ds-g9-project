@@ -398,14 +398,12 @@ class NetworkInterface:
                     self._poll_hello()
 #                    if debug: time.sleep(WAIT) #slow down while debuging
 
-                    #Third, we check if any neighbor has died
-                    #TODO Implement timer checks and status changes for neighbors
+                    # Third, check whether any neighbor has died.
                     if debug: print("Check dead neighbors")
                     for nb in self._neighbors:
                         if ((nb.get_timer()+self.get_router_dead_interval())< time.monotonic()
                             and nb.get_neighbor_state() != NeighborState.DOWN):
                             if debug_less: print(f"\t This one has died: {nb.get_address()}")
-#                            if nb.get_neighbor_state() != NeighborState.DOWN:
                             self.receive_event("KillNbr")
                             if debug_less: print(f"\t It is now down.")
 
@@ -726,11 +724,26 @@ class NetworkInterface:
     def _handle_neighbor_dead(self):
         """KillNbr set neighbor status to down"""
         if debug: print("Killing a neighbor..")
+        now = time.monotonic()
         for nb in self._neighbors:
-            if ((nb.get_timer()+self.get_router_dead_interval())< time.monotonic()):
+            timer = nb.get_timer()
+            if (
+                nb.get_neighbor_state() != NeighborState.DOWN
+                and timer is not None
+                and timer + self.get_router_dead_interval() < now
+            ):
+                previous_state = nb.get_neighbor_state()
                 nb.set_neighbor_state(NeighborState.DOWN)
+                self._hello_logger.log_neighbor_status(
+                    self.id,
+                    self._ip_address,
+                    self._port,
+                    nb.get_neighbor_id(),
+                    previous_state.name,
+                    NeighborState.DOWN.name,
+                    "Hello dead interval expired",
+                )
                 self._electionflag = True
-                return
 
     #Methods for Hello messages
 

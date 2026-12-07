@@ -28,7 +28,7 @@ class TestHelloLogger(unittest.TestCase):
             router_dead_interval=40,
             designated_router="192.168.1.1",
             backup_designated_router="192.168.1.3",
-            neighbors=["192.168.1.1"],
+            neighbors=[5, 218],
         )
 
         self.logger.log_received_hello(
@@ -48,7 +48,7 @@ class TestHelloLogger(unittest.TestCase):
         self.assertIn("router_id=192.168.1.2", entry)
         self.assertIn("designated_router=192.168.1.1", entry)
         self.assertIn("backup_designated_router=192.168.1.3", entry)
-        self.assertIn("neighbors=192.168.1.1", entry)
+        self.assertIn("neighbors=5,218", entry)
 
     def test_sent_hello_records_local_and_destination_endpoints(self):
         message = HelloMessage(
@@ -58,6 +58,7 @@ class TestHelloLogger(unittest.TestCase):
             hello_interval=10,
             router_priority=5,
             router_dead_interval=40,
+            neighbors=[5, 218],
         )
 
         self.logger.log_sent_hello(
@@ -73,6 +74,7 @@ class TestHelloLogger(unittest.TestCase):
             entry,
         )
         self.assertIn("router_id=192.168.1.1", entry)
+        self.assertIn("neighbors=5,218", entry)
 
     def test_neighbor_creation_and_state_change_are_recorded(self):
         self.logger.log_neighbor_created(

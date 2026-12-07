@@ -61,7 +61,7 @@ class HelloLogger:
             message.router_priority,
             message.designated_router,
             message.backup_designated_router,
-            ",".join(str(message.neighbors)) or "-",
+            ",".join(map(str, message.neighbors)) or "-",
         )
 
     def log_ignored_hello(
@@ -110,7 +110,7 @@ class HelloLogger:
             message.router_priority,
             message.designated_router,
             message.backup_designated_router,
-            ",".join(str(message.neighbors)) or "-",
+            ",".join(map(str, message.neighbors)) or "-",
         )
 
     def log_send_failure(

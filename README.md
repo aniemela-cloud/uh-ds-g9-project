@@ -28,7 +28,7 @@ operation. Each router manages its own neighbor table.
 
 ## Live dashboard
 
-The dashboard displays neighbor additions and DR/BDR election events from `logs/hello.log`. It refreshes the log once per second.
+The dashboard's Nodes view lists the local router and every peer seen in `logs/hello.log`, with state, address, DR/BDR, neighbor IDs, agreement, and last Hello age. Its consensus badge summarizes agreement among fresh TWO_WAY peers, and the dashboard also shows recent neighbor/election events. It refreshes the log once per second.
 
 1. From the repository root, start the static web server in one terminal:
 

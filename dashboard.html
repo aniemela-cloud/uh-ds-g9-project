@@ -39,6 +39,8 @@
         box-shadow: 0 4px 18px #1720330a;
       }
 
+      .panel + .panel { margin-top: 20px; }
+
       .toolbar {
         padding: 16px 20px;
         border-bottom: 1px solid #e9edf3;
@@ -107,6 +109,44 @@
       .role-badge.dr { color: #805600; background: #fff0c2; }
       .role-badge.bdr { color: #24558e; background: #dcecff; }
       .role-address { color: #263650; font-weight: 650; white-space: nowrap; }
+      .neighbor-down-alert {
+        margin: 0;
+        padding: 12px 20px;
+        border-bottom: 1px solid #f1d6d7;
+        color: #8e2029;
+        background: #fff4f3;
+        font-weight: 600;
+      }
+      tr.neighbor-down { background: #fff4f3; }
+      tr.neighbor-down td:first-child { box-shadow: inset 3px 0 #d33b45; }
+      .snapshot-summary {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin: 0;
+        padding: 14px 20px;
+        border-bottom: 1px solid #edf0f5;
+        color: #536178;
+      }
+      .consensus-badge {
+        display: inline-block;
+        padding: 4px 8px;
+        border-radius: 999px;
+        font-size: 0.72rem;
+        font-weight: 750;
+        letter-spacing: 0.04em;
+        white-space: nowrap;
+      }
+      .consensus-badge.agreed { color: #18764b; background: #e5f5ec; }
+      .consensus-badge.disagreement { color: #b4232d; background: #fff0ef; }
+      .consensus-badge.unknown { color: #596579; background: #edf0f5; }
+      tr.local-node { background: #f7f9fd; }
+      tr.local-node td:first-child { box-shadow: inset 3px 0 #5478ae; }
+      .agreement { font-weight: 650; white-space: nowrap; }
+      .agreement.agree { color: #18764b; }
+      .agreement.disagree { color: #b4232d; }
+      .agreement.pending { color: #68758a; }
       .empty { padding: 40px 20px; color: #68758a; text-align: center; }
 
       @media (max-width: 600px) {
@@ -122,12 +162,39 @@
         <span class="dot"></span><span id="status-text">Connecting</span>
       </span>
     </header>
-    <p class="subtitle">Neighbor additions and DR/BDR election activity from the router log.</p>
+    <p class="subtitle">Neighbor additions, state changes, and DR/BDR election activity from the router log.</p>
+
+    <section class="panel" aria-labelledby="neighbor-title">
+      <div class="toolbar">
+      <h2 id="neighbor-title">Nodes</h2>
+      </div>
+      <p id="leader-summary" class="snapshot-summary" role="status" aria-live="polite">
+        <span id="consensus-badge" class="consensus-badge unknown">UNKNOWN</span>
+        <span id="leader-summary-text">Waiting for router data.</span>
+      </p>
+      <div class="table-wrap">
+        <table aria-label="Nodes and DR/BDR details">
+          <thead>
+            <tr>
+              <th>Router ID</th>
+              <th>Address</th>
+              <th>State</th>
+              <th>DR / BDR</th>
+              <th>Neighbor IDs</th>
+              <th>Agreement with local</th>
+              <th>Last Hello</th>
+            </tr>
+          </thead>
+          <tbody id="neighbors"></tbody>
+        </table>
+      </div>
+    </section>
 
     <section class="panel" aria-labelledby="activity-title">
       <div class="toolbar">
         <h2 id="activity-title">Recent activity <span id="count" class="meta"></span></h2>
       </div>
+      <p id="latest-neighbor-down" class="neighbor-down-alert" role="status" aria-live="polite" hidden></p>
       <div class="table-wrap">
         <table>
           <thead>
@@ -166,6 +233,39 @@
       let eventsAZ = true;
       let sortColumn = "time";
 
+      function parseNeighborIds(value) {
+        const addresses = value.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g);
+        return addresses ?? value.match(/\d+/g) ?? [];
+      }
+
+      function formatHelloAge(ageMs) {
+        if (!Number.isFinite(ageMs)) return "unknown age";
+        if (ageMs < 0) return "clock skew";
+
+        const totalSeconds = Math.floor(ageMs / 1000);
+        if (totalSeconds < 2) return "just now";
+        if (totalSeconds < 60) return `${totalSeconds}s ago`;
+
+        const totalMinutes = Math.floor(totalSeconds / 60);
+        const remainingSeconds = totalSeconds % 60;
+        if (totalMinutes < 60) {
+          return remainingSeconds
+            ? `${totalMinutes}m ${remainingSeconds}s ago`
+            : `${totalMinutes}m ago`;
+        }
+
+        const totalHours = Math.floor(totalMinutes / 60);
+        const remainingMinutes = totalMinutes % 60;
+        if (totalHours < 24) {
+          return remainingMinutes
+            ? `${totalHours}h ${remainingMinutes}m ago`
+            : `${totalHours}h ago`;
+        }
+
+        const totalDays = Math.floor(totalHours / 24);
+        return `${totalDays}d ${totalHours % 24}h ago`;
+      }
+
       function parseLine(line) {
         const match = line.match(/^(\S+)\s+(.*)$/);
         if (!match) return null;
@@ -175,29 +275,48 @@
         let details = message;
         let type = "other";
         let leaders = null;
+        let neighbor = null;
+        let hello = null;
         let fields;
 
         if ((fields = message.match(/^Created neighbor id=(\S+) interface=(\S+).* state=(\S+)$/))) {
           event = "Neighbor added";
           type = "neighbor";
           details = `Router ${fields[1]} on interface ${fields[2]} - state ${fields[3]}`;
+          neighbor = { routerId: fields[1], interfaceId: fields[2], state: fields[3] };
         } else if ((fields = message.match(/^Updated neighbor id=(\S+) interface=(\S+).* changes=(.*)$/))) {
           event = "Neighbor updated";
           type = "neighbor";
           details = `Router ${fields[1]} - ${fields[3]}`;
         } else if ((fields = message.match(/^Neighbor id=(\S+) interface=(\S+).* state=(\S+) reason=(.*)$/))) {
-          event = "Neighbor state";
-          type = "neighbor";
+          if (fields[3].endsWith("->DOWN")) {
+            event = "Neighbor down";
+            type = "neighbor-down";
+          } else {
+            event = "Neighbor state";
+            type = "neighbor";
+          }
           details = `Router ${fields[1]} - ${fields[3].replace("->", " to ")} - ${fields[4]}`;
+          neighbor = {
+            routerId: fields[1],
+            interfaceId: fields[2],
+            state: fields[3].split("->").pop(),
+          };
         } else if (message.startsWith("Starting DR/BDR election")) {
           event = "Election started";
           type = "election";
           details = message.replace("Starting DR/BDR election on ", "");
-        } else if ((fields = message.match(/^Election result on interface (\S+).* designated_router=(\S+) backup_designated_router=(\S+) state=(\S+)$/))) {
+        } else if ((fields = message.match(/^Election result on interface (\S+)(?: \(([^)]+)\))?.* designated_router=(\S+) backup_designated_router=(\S+) state=(\S+)$/))) {
           event = "Election result";
           type = "election";
-          details = `Interface ${fields[1]} - DR ${fields[2]} - BDR ${fields[3]} - ${fields[4]}`;
-          leaders = { interfaceId: fields[1], dr: fields[2], bdr: fields[3], state: fields[4] };
+          details = `Interface ${fields[1]} - DR ${fields[3]} - BDR ${fields[4]} - ${fields[5]}`;
+          leaders = {
+            interfaceId: fields[1],
+            interfaceEndpoint: fields[2],
+            dr: fields[3],
+            bdr: fields[4],
+            state: fields[5],
+          };
         } else if ((fields = message.match(/^Election failed on interface (\S+).* reason=(.*)$/))) {
           event = "Election failed";
           type = "election";
@@ -206,11 +325,37 @@
           event = "Interface state";
           type = "interface";
           details = message.replace(/^Interface \S+\s*/, "");
-        } else if (message.startsWith("Received Hello") || message.startsWith("Sent Hello")) {
-          event = message.startsWith("Received") ? "Hello received" : "Hello sent";
+        } else if (message.startsWith("Received Hello")) {
+          event = "Hello received";
           type = "hello";
-          fields = message.match(/router_id=(\S+).*neighbors=(.*)$/);
-          details = fields ? `Router ${fields[1]} - neighbors ${fields[2]}` : message;
+          fields = message.match(/^Received Hello on interface (\S+) from (\S+):(\d+) router_id=(\S+) area_id=(\S+) network_mask=(\S+) hello_interval=(\d+) dead_interval=(\d+) priority=(\d+) designated_router=(\S+) backup_designated_router=(\S+) neighbors=(.*)$/);
+          if (fields) {
+            hello = {
+              direction: "received",
+              interfaceEndpoint: fields[1],
+              address: fields[2],
+              routerId: fields[4],
+              deadInterval: Number(fields[8]),
+              designatedRouter: fields[10],
+              backupDesignatedRouter: fields[11],
+              neighborIds: parseNeighborIds(fields[12]),
+            };
+            details = `Router ${hello.routerId} - neighbors ${hello.neighborIds.join(", ") || "none"}`;
+          }
+        } else if (message.startsWith("Sent Hello")) {
+          event = "Hello sent";
+          type = "hello";
+          fields = message.match(/^Sent Hello on interface (\S+) to \S+ router_id=(\S+).* neighbors=(.*)$/);
+          if (fields) {
+            const deadInterval = Number(message.match(/\bdead_interval=(\d+)/)?.[1]);
+            hello = {
+              direction: "sent",
+              interfaceEndpoint: fields[1],
+              routerId: fields[2],
+              deadInterval: Number.isFinite(deadInterval) && deadInterval > 0 ? deadInterval : null,
+              neighborIds: parseNeighborIds(fields[3]),
+            };
+          }
         } else if (message.startsWith("Ignored Hello")) {
           event = "Hello ignored";
           type = "hello";
@@ -220,13 +365,221 @@
           type = "error";
         }
 
-        return { timestamp: timestamp.replace("T", " "), event, details, type, leaders };
+        const fullTimestamp = timestamp.replace("T", " ");
+        const displayTimestamp = timestamp.match(/T(\d{2}:\d{2}:\d{2})/)?.[1] ?? fullTimestamp;
+        const timestampMs = Date.parse(timestamp.replace(/([+-]\d{2})(\d{2})$/, "$1:$2"));
+        return {
+          timestamp: displayTimestamp,
+          fullTimestamp,
+          timestampMs,
+          event,
+          details,
+          type,
+          leaders,
+          neighbor,
+          hello,
+        };
+      }
+
+      function renderNodes() {
+        const consensusBadgeElement = document.querySelector("#consensus-badge");
+        const leaderSummaryTextElement = document.querySelector("#leader-summary-text");
+        const neighborsElement = document.querySelector("#neighbors");
+        const latestElection = [...allEvents].reverse().find(item => item.leaders);
+        neighborsElement.replaceChildren();
+
+        if (!latestElection) {
+          consensusBadgeElement.textContent = "UNKNOWN";
+          consensusBadgeElement.className = "consensus-badge unknown";
+          leaderSummaryTextElement.textContent = "Waiting for a local DR/BDR election result.";
+          return;
+        }
+
+        const localLeaders = latestElection.leaders;
+        const localHello = [...allEvents].reverse().find(
+          item => item.hello?.direction === "sent"
+            && item.hello.interfaceEndpoint === localLeaders.interfaceEndpoint,
+        );
+        const localRouterId = localHello?.hello.routerId;
+        const localAddress = localLeaders.interfaceEndpoint?.replace(/:\d+$/, "");
+        const neighborsById = new Map();
+        const getNeighbor = routerId => {
+          if (!neighborsById.has(routerId)) {
+            neighborsById.set(routerId, { routerId, state: "Unknown", hello: null });
+          }
+          return neighborsById.get(routerId);
+        };
+
+        for (const item of allEvents) {
+          if (item.neighbor?.interfaceId === localLeaders.interfaceId) {
+            getNeighbor(item.neighbor.routerId).state = item.neighbor.state;
+          }
+
+          if (
+            item.hello?.direction === "received"
+            && item.hello.interfaceEndpoint === localLeaders.interfaceEndpoint
+            && item.hello.routerId !== localRouterId
+            && item.hello.address !== localAddress
+          ) {
+            const neighbor = getNeighbor(item.hello.routerId);
+            neighbor.address = item.hello.address;
+            neighbor.hello = item;
+          }
+        }
+
+        let agreeing = 0;
+        let disagreeing = 0;
+        let unconfirmed = 0;
+        const currentTime = Date.now();
+        const peers = [...neighborsById.values()].sort((left, right) =>
+          left.routerId.localeCompare(right.routerId, undefined, { numeric: true }),
+        );
+
+        const localHelloAge = localHello ? currentTime - localHello.timestampMs : Infinity;
+        const localHelloIsFresh = localHello
+          && Number.isFinite(localHello.timestampMs)
+          && Number.isFinite(localHello.hello.deadInterval)
+          && localHello.hello.deadInterval > 0
+          && localHelloAge >= 0
+          && localHelloAge <= localHello.hello.deadInterval * 1000;
+        const hasLocalFreshnessData = localHello
+          && Number.isFinite(localHello.timestampMs)
+          && Number.isFinite(localHello.hello.deadInterval)
+          && localHello.hello.deadInterval > 0;
+        const localStatus = !hasLocalFreshnessData
+          ? "Local (unknown)"
+          : localHelloIsFresh ? "Local (up)" : "Local (stale)";
+        const localState = `${localStatus} / ${localLeaders.state}`;
+
+        const localRow = document.createElement("tr");
+        localRow.className = "local-node";
+        const localCells = [
+          localRouterId || "—",
+          localAddress || "—",
+          localState,
+          `DR ${localLeaders.dr} / BDR ${localLeaders.bdr}`,
+          localHello?.hello.neighborIds.join(", ") || "none",
+          "—",
+          localHello
+            ? `${localHello.timestamp} (${formatHelloAge(localHelloAge)}, sent)`
+            : "Never",
+        ];
+        for (const value of localCells) {
+          const cell = document.createElement("td");
+          cell.textContent = value;
+          localRow.append(cell);
+        }
+        if (localHello) localRow.lastElementChild.title = localHello.fullTimestamp;
+        neighborsElement.append(localRow);
+
+        for (const peer of peers) {
+          const peerHello = peer.hello?.hello;
+          const helloAge = peer.hello ? currentTime - peer.hello.timestampMs : Infinity;
+          const helloIsFresh = peerHello
+            && Number.isFinite(peer.hello.timestampMs)
+            && helloAge >= 0
+            && helloAge <= peerHello.deadInterval * 1000;
+          let agreement = "Not confirmed";
+
+          if (!helloIsFresh) {
+            agreement = "Stale";
+            unconfirmed += 1;
+          } else if (peer.state !== "TWO_WAY") {
+            agreement = "Not two-way";
+            unconfirmed += 1;
+          } else if (peer.hello.timestampMs <= latestElection.timestampMs) {
+            agreement = "Awaiting update";
+            unconfirmed += 1;
+          } else if (
+            peerHello.designatedRouter === localLeaders.dr
+            && peerHello.backupDesignatedRouter === localLeaders.bdr
+          ) {
+            agreement = "Agree";
+            agreeing += 1;
+          } else {
+            agreement = "Disagree";
+            disagreeing += 1;
+          }
+
+          const row = document.createElement("tr");
+          const state = helloIsFresh ? peer.state : `${peer.state} (stale)`;
+          const peerLeaders = peerHello
+            ? `DR ${peerHello.designatedRouter} / BDR ${peerHello.backupDesignatedRouter}`
+            : "No Hello received";
+          const peerNeighborIds = peerHello?.neighborIds.join(", ") || "none";
+          const cells = [
+            peer.routerId,
+            peer.address || "—",
+            state,
+            peerLeaders,
+            peerNeighborIds,
+            agreement,
+          ];
+
+          for (const value of cells) {
+            const cell = document.createElement("td");
+            cell.textContent = value;
+            row.append(cell);
+          }
+          const lastHelloCell = document.createElement("td");
+          lastHelloCell.className = "time";
+          lastHelloCell.textContent = peer.hello
+            ? `${peer.hello.timestamp} (${formatHelloAge(helloAge)})`
+            : "Never";
+          if (peer.hello) lastHelloCell.title = peer.hello.fullTimestamp;
+          row.append(lastHelloCell);
+
+          const agreementCell = row.children[5];
+          agreementCell.className = "agreement";
+          agreementCell.classList.add(
+            agreement === "Agree" ? "agree" : agreement === "Disagree" ? "disagree" : "pending",
+          );
+          neighborsElement.append(row);
+        }
+
+        if (peers.length === 0) {
+          const row = document.createElement("tr");
+          const cell = document.createElement("td");
+          cell.colSpan = 7;
+          cell.className = "empty";
+          cell.textContent = "No peers discovered on this interface yet.";
+          row.append(cell);
+          neighborsElement.append(row);
+        }
+
+        const localNeighborIds = localHello?.hello.neighborIds.join(", ") || "none";
+        const comparedPeers = agreeing + disagreeing;
+        const consensus = disagreeing > 0 ? "DISAGREEMENT" : agreeing > 0 ? "AGREED" : "UNKNOWN";
+        consensusBadgeElement.textContent = consensus;
+        consensusBadgeElement.className = `consensus-badge ${consensus.toLowerCase()}`;
+        const notEvaluatedSummary = unconfirmed > 0 ? ` ${unconfirmed} not evaluated.` : "";
+        const comparisonSummary = comparedPeers > 0
+          ? `Compared ${comparedPeers} fresh TWO_WAY peer${comparedPeers === 1 ? "" : "s"}: `
+            + `${agreeing} agree, ${disagreeing} disagree.${notEvaluatedSummary}`
+          : `No fresh TWO_WAY peers to compare.${notEvaluatedSummary}`;
+        leaderSummaryTextElement.textContent =
+          `Local view: DR ${localLeaders.dr} / BDR ${localLeaders.bdr}. `
+          + `${comparisonSummary} Last Hello neighbor IDs: ${localNeighborIds}.`;
       }
 
       function renderEvents() {
+        renderNodes();
         const latestElection = [...allEvents].reverse().find(item => item.event === "Election result");
+        const latestNeighborDown = [...allEvents].reverse().find(item => item.event === "Neighbor down");
+        const neighborDownElement = document.querySelector("#latest-neighbor-down");
+        if (latestNeighborDown) {
+          neighborDownElement.hidden = false;
+          neighborDownElement.textContent =
+            `Latest neighbor-down event: ${latestNeighborDown.timestamp} - ${latestNeighborDown.details}`;
+          neighborDownElement.title = latestNeighborDown.fullTimestamp;
+        } else {
+          neighborDownElement.hidden = true;
+          neighborDownElement.textContent = "";
+          neighborDownElement.removeAttribute("title");
+        }
+
         const visibleEvents = allEvents
-          .filter(item => item.event === "Neighbor added" || item.type === "election")
+          .filter(item => item.event === "Neighbor added" || item.event === "Neighbor state" || item.event === "Neighbor down" || item.type === "election")
           .slice(-30);
         if (sortColumn === "event") {
           if (newestFirst) visibleEvents.reverse();
@@ -255,10 +608,12 @@
         for (const item of visibleEvents) {
           const row = document.createElement("tr");
           if (item === latestElection) row.className = "latest-election";
+          if (item.event === "Neighbor down") row.classList.add("neighbor-down");
 
           const timeCell = document.createElement("td");
           timeCell.className = "time";
           timeCell.textContent = item.timestamp;
+          timeCell.title = item.fullTimestamp;
 
           const eventCell = document.createElement("td");
           eventCell.className = "event";
