@@ -10,7 +10,7 @@ from modules.router_connection import SocketConnection
 
 debug = 0 #Set to 1 for debugging prints
 debug_less = 1
-WAIT = 1 #Sleep time
+WAIT = 0.1 #Sleep time
 
 class InterfaceType(Enum):
     POINTTOPOINT = 1
