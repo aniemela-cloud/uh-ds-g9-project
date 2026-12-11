@@ -184,7 +184,7 @@ NetworkConnection <|-- SocketConnection
 + set\_multicast\_ttl(ttl: int) None
 + get\_multicast\_ttl() int
 + connect\_network(if_address: tuple) bool
-+ connect\_network\_ex(if_address: tuple) bool
++ connect\_network\_ex(if_address: tuple) None
 + join\_multicast(multicast_addr: tuple) None
 + leave\_multicast() bool
 + check\_message() bool
