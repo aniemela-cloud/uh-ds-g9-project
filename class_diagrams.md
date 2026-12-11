@@ -1,5 +1,9 @@
-# HelloLogger
-No documentation provided.
+## HelloLogger
+
+The HelloLogger class is used to log the system's state and behavior during 
+execution for display and debugging purposes. The browser-based dashboard uses
+the created log to display the system's state and events.
+
 ```mermaid
 classDiagram
     class HelloLogger {
@@ -22,8 +26,12 @@ classDiagram
 }
 ```
 
-# HelloMessage
-No documentation provided.
+## HelloMessage
+
+HelloMessage encapsulates the information contained in the system's Hello
+Packets, and provides methods for creating and parsing the byte-format 
+packets used for communication between nodes.
+
 ```mermaid
 classDiagram
     class HelloMessage {
@@ -46,7 +54,7 @@ classDiagram
 }
 ```
 
-# NetworkConnection
+## NetworkConnection
 Abstract superclass for connection objects for NetworkInterface.
 
 Provides methods for connecting the object to the underlying network
@@ -64,9 +72,10 @@ classDiagram
 }
 ```
 
-# SocketConnection
-No documentation provided.
-
+## SocketConnection
+Implementation of NetworkConnection using sockets. Provides methods for
+joining and leaving an IP Multicast group in addition to the methods
+defined in the abstract superclass NetworkConnection.
 
 **Inherits:** [NetworkConnection](#networkconnection)
 ```mermaid
@@ -91,9 +100,9 @@ NetworkConnection <|-- SocketConnection
 }
 ```
 
-# InterfaceType
-No documentation provided.
-
+## InterfaceType
+Enumeration of the possible interface types of the system. The current 
+project impementation assumes a broadcast/multicast network.
 
 **Inherits:** Enum
 ```mermaid
@@ -108,9 +117,8 @@ Enum <|-- InterfaceType
 }
 ```
 
-# InterfaceState
-No documentation provided.
-
+## InterfaceState
+Describes the possible interface states.
 
 **Inherits:** Enum
 ```mermaid
@@ -127,8 +135,12 @@ Enum <|-- InterfaceState
 }
 ```
 
-# NetworkInterface
-No documentation provided.
+## NetworkInterface
+
+Class implementing the functionality of a network interface attached to
+the node. Handles the main messaging functionality and leader and backup
+election.
+
 ```mermaid
 classDiagram
     class NetworkInterface {
@@ -218,8 +230,8 @@ classDiagram
 }
 ```
 
-# NeighborState
-No documentation provided.
+## NeighborState
+Describes the possible neighbor states.
 
 
 **Inherits:** Enum
@@ -238,8 +250,10 @@ Enum <|-- NeighborState
 }
 ```
 
-# Neighbor
-No documentation provided.
+## Neighbor
+Class containing the information of a neighbor node detected through
+receiving a Hello Packet from that neighbor.
+
 ```mermaid
 classDiagram
     class Neighbor {
