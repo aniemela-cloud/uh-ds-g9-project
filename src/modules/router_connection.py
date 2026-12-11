@@ -64,6 +64,8 @@ class NetworkConnection(ABC):
 class SocketConnection(NetworkConnection):
     
     def __init__(self):
+        """Creates a new SocketConnection object.
+        """        
         super().__init__()
         ### sendsock is the socket used for sending messages. It can also
         ### receive unicast messages
@@ -73,6 +75,8 @@ class SocketConnection(NetworkConnection):
         self._multicast_ttl = MULTICAST_TTL
     
     def __del__(self):
+        """Destroy the SocketConnection object, closing any existing sockets.
+        """        
         if self._sendsock is not None:
             self._sendsock.close()
         if self._multisock is not None:
@@ -82,7 +86,7 @@ class SocketConnection(NetworkConnection):
         """Disposes of this SocketConnection object.
         
         Intended for use in testing, this method closes the underlying socket
-        object if one exists and then deletes the reference so that the
+        object(s) if they exist and then deletes the reference(s) so that the
         destructor will not get confused and try to double-close it. 
         """
         if self._sendsock is not None:
@@ -93,22 +97,51 @@ class SocketConnection(NetworkConnection):
         self._multisock = None
     
     def set_multicast_ttl(self, ttl: int):
+        """Sets the multicast message time to live in hops.
+
+        The value must be set before join_multicast() is called. Changing
+        the value after join_multicast() has no effect unless
+        leave_multicast() followed by a new join_multicast() is called.
+
+        Args:
+            ttl (int): The multicast TTL in hops.
+
+        Raises:
+            ValueError: Raised if given value is negative.
+        """  
         if ttl < 0:
             raise ValueError("Time-to-live cannot be negative.") 
         else:
             self._multicast_ttl = ttl
     
     def get_multicast_ttl(self) -> int:
+        """Returns the currently set multicast message time to live.
+
+        The returned value might not represent the value used when 
+        join_multicast() was called.
+
+        Returns:
+            int: The current multicast TTL
+        """        
         return self._multicast_ttl
     
     def connect_network(self, if_address: tuple) -> bool:
-        """Connect to the network on the given interface.
+        """       
+        Connect to the network on the given interface.
         
         The format of if_address depends on the underlying connection.
         For IPv4 it is a tuple consisting of the interface address and port 
         number: (address, port). The address can be given as a string using
-        dot notation, e.g. '192.168.1.99' Returns True if the connection was
-        succesful, or False if the connection failed.
+        dot notation, e.g. '192.168.1.99' 
+
+        Args:
+            if_address (tuple): Tuple containing the interface address, \
+            e.g. ('192.168.0.101',1234)
+
+        Returns:
+            bool: Returns True if the connection was succesful, or False
+              if the connection failed.
+
         """
         # wrap connect_network_ex in a try-catch
         try:
@@ -117,16 +150,22 @@ class SocketConnection(NetworkConnection):
             return False
         return True
     
-    def connect_network_ex(self, if_address: tuple) -> bool:
+    def connect_network_ex(self, if_address: tuple):
         """Connect to the network on the given interface, throwing an 
         exception from the underlying socket methods if they fail.
         
         Functions otherwise like connect_network().
+
+        Args:
+            if_address (tuple): Tuple containing the interface address, \
+            e.g. ('192.168.0.101',1234)
+
+        Raises:
+            OSError: Raised if connecting to the network fails.
         """
         self._sendsock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._sendsock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._sendsock.bind(if_address)
-        return True
     
     def join_multicast(self, multicast_addr:tuple):
         """Join the specified multicast group.
@@ -136,11 +175,23 @@ class SocketConnection(NetworkConnection):
         e.g. '224.1.1.1', followed by the port to listen on.
         A multicast group should only be joined after calling 
         connect_network(). 
+
         Raises an exception if the underlying socket has not been connected,
         or if there is an error joining the multicast group. To switch
         multicast groups, first call leave_multicast() to leave the
         previous group before calling join_multicast() with the new 
         group address.
+
+        Args:
+            multicast_address (tuple[str,int]): Tuple containing the \
+            multicast address, e.g. ('224.0.2.15',1234)
+        
+        Raises:
+            Exception: Raised if join_multicast() called without first \
+            calling connect_network(), or if two calls to join_multicast()\
+            are made without calling leave_multicast() in between.
+            OSException: Raised if socket errors occur.
+
         """
         if self._sendsock is None:
             raise Exception(
@@ -179,8 +230,9 @@ leave_multicast() before attempting a second join.")
     def leave_multicast(self) -> bool:
         """Leaves the multicast group if one has been joined.
         
-        Returns True if a multicast group was joined, or False if this
-        SocketConnection was not a member of any multicast group.
+        Returns:
+            bool: True if a multicast group was joined, or False if this\
+            SocketConnection was not a member of any multicast group.
         """
         if self._multisock is not None:
             self._multisock.close()
@@ -191,12 +243,17 @@ leave_multicast() before attempting a second join.")
     
     def check_message(self) -> bool:
         """Checks the connection for pending messages. 
-        
-        Returns True if there is a message that can be received using
-        get_message(), or False if calling get_message() would block.
-        Raises an exception if the underlying socket has not been connected.
+
         If a multicast group has been joined, will also check the multicast
         group for received messages.
+        
+        Returns:
+            bool: True if there is a message that can be received using\
+        get_message(), or False if calling get_message() would block.
+
+        Raises:
+            Exception: If the underlying socket has not been connected, or\
+            there is a socket error checking for pending messages.
         """
         if self._sendsock is None:
             raise Exception("Attempted to check message without connecting \
@@ -222,11 +279,14 @@ first on SocketConnection.") # Throw some error
     def get_message(self) -> tuple[bytes, tuple]:
         """Read a message from the connection.
         
-        Returns a tuple (sender_address, bytes), where the format
-        of sender_address depends on the connection type, or None if
-        there is no message to be read.
-        Raises an exception if the underlying socket has not been connected,
-        or if there is an error in receiving the message.
+        Returns:
+            tuple[bytes, tuple]: where 'bytes' contains the received message\
+            as bytes, and 'tuple' contains the sender's address (for \
+            IPv4 the tuple format is (ip_address:str, port:int)). Returns\
+            None if there is no message ready to be read.
+        Raises:
+            Exception: Raised if the underlying socket has not been \
+            connected, or if there is an error in receiving the message.
         """
         if self._sendsock is None:
             raise Exception("Attempted to get message without connecting \
@@ -269,14 +329,21 @@ first on SocketConnection.") # Throw some error
                 "Calling recvfrom on socket read 0 bytes. Socket likely dead.")
         return msg_tuple
     
-    def send_message(self, dest_address, bytes):
+    def send_message(self, dest_address: tuple, bytes: bytes):
         """Sends a message consisting of given bytes to the given address.
         
-        The format of if_address depends on the underlying connection.
-        For IPv4 it is a tuple consisting of the destination address and port 
-        number: (address, port). The address can be given as a string using
-        dot notation, e.g. '192.168.1.99' (and can be a multicast address)
-        Raises an exception if the underlying socket has not been connected.
+        Args:
+            dest_address (tuple): The destination address. For IPv4 it is a\
+            tuple consisting of the destination address and port number:\
+            (address, port). The address is given as a string using\
+            dot notation, e.g. '192.168.1.99' (and can be a multicast address) 
+ 
+            bytes (bytes): The message to send
+
+        Raises:
+            Exception: Raises an exception if the underlying socket has not been connected.
+
+                
         """
         if self._sendsock is None:
             raise Exception("Attempted to send message without connecting \
