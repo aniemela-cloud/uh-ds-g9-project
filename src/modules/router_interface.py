@@ -10,7 +10,7 @@ from modules.router_connection import SocketConnection
 
 debug = 0 #Set to 1 for debugging prints
 debug_less = 1
-WAIT = 1 #Sleep time
+WAIT = 0.1 #Sleep time
 
 class InterfaceType(Enum):
     POINTTOPOINT = 1
@@ -409,8 +409,10 @@ class NetworkInterface:
 
                     #if no messages, sleep for a second
                     else:
-                        if debug: print("Sleeping")
-                        time.sleep(WAIT)
+                        if self._networkconnection is not None \
+                            and not self._networkconnection.check_message():
+                            if debug: print("Sleeping")
+                            time.sleep(WAIT)
 
                 case _:
                     raise Exception("Interface is stateless")
