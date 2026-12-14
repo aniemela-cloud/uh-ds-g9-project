@@ -18,6 +18,8 @@ class Neighbor:
     def __init__(self, given_id):
         if not given_id:
             raise ValueError("Neighbor id cannot be empty")
+        if type(given_id) is not int:
+            raise ValueError("Neighbor id has to be an integer")
         self.neighbor_id = given_id
 
         self._neighbor_state= NeighborState.INIT

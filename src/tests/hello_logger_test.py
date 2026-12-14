@@ -11,7 +11,7 @@ from modules.router_neighbor import Neighbor
 
 class TestHelloLogger(unittest.TestCase):
     def setUp(self):
-        self.temp_dir = tempfile.TemporaryDirectory()
+        self.temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.log_file = Path(self.temp_dir.name) / "network.log"
         self.logger = HelloLogger(self.log_file)
 
@@ -20,7 +20,7 @@ class TestHelloLogger(unittest.TestCase):
 
     def test_received_hello_records_timestamp_source_and_packet_fields(self):
         message = HelloMessage(
-            router_id="192.168.1.2",
+            router_id=2,
             area_id=3,
             network_mask="255.255.255.0",
             hello_interval=10,
@@ -45,14 +45,14 @@ class TestHelloLogger(unittest.TestCase):
             "from 192.168.1.2:65435",
             entry,
         )
-        self.assertIn("router_id=192.168.1.2", entry)
+        self.assertIn("router_id=2", entry)
         self.assertIn("designated_router=192.168.1.1", entry)
         self.assertIn("backup_designated_router=192.168.1.3", entry)
         self.assertIn("neighbors=5,218", entry)
 
     def test_sent_hello_records_local_and_destination_endpoints(self):
         message = HelloMessage(
-            router_id="192.168.1.1",
+            router_id=1,
             area_id=3,
             network_mask="255.255.255.0",
             hello_interval=10,
@@ -73,7 +73,7 @@ class TestHelloLogger(unittest.TestCase):
             "Sent Hello on interface 192.168.1.1:65435 to 224.0.0.5:65435",
             entry,
         )
-        self.assertIn("router_id=192.168.1.1", entry)
+        self.assertIn("router_id=1", entry)
         self.assertIn("neighbors=5,218", entry)
 
     def test_neighbor_creation_and_state_change_are_recorded(self):
@@ -317,12 +317,12 @@ class TestHelloLogger(unittest.TestCase):
 
     def test_neighbor_data_updates_log_only_changed_values(self):
         interface = NetworkInterface(1)
-        neighbor = Neighbor("192.168.1.2")
+        neighbor = Neighbor(2)
         neighbor.set_address("192.168.1.2")
         neighbor.set_priority(1)
         interface._neighbors.append(neighbor)
         message = HelloMessage(
-            router_id="192.168.1.2",
+            router_id=2,
             area_id=0,
             network_mask="0.0.0.0",
             hello_interval=10,
@@ -341,7 +341,7 @@ class TestHelloLogger(unittest.TestCase):
             1,
             interface.get_address(),
             interface.get_port(),
-            "192.168.1.2",
+            2,
             [
                 "priority=1->5",
                 "designated_router=0.0.0.0->192.168.1.1",
@@ -351,14 +351,14 @@ class TestHelloLogger(unittest.TestCase):
 
     def test_unchanged_neighbor_data_is_not_logged(self):
         interface = NetworkInterface(1)
-        neighbor = Neighbor("192.168.1.2")
+        neighbor = Neighbor(2)
         neighbor.set_address("192.168.1.2")
         neighbor.set_priority(5)
         neighbor.set_designated_router("192.168.1.1")
         neighbor.set_backup_router("192.168.1.3")
         interface._neighbors.append(neighbor)
         message = HelloMessage(
-            router_id="192.168.1.2",
+            router_id=2,
             area_id=0,
             network_mask="0.0.0.0",
             hello_interval=10,
@@ -433,12 +433,14 @@ class TestHelloLogger(unittest.TestCase):
     def test_receive_hello_logs_decoded_packet_and_network_source(self):
         interface = NetworkInterface(1)
         message = HelloMessage(
-            router_id="192.168.1.2",
+            router_id=2,
             area_id=0,
             network_mask="255.255.255.0",
             hello_interval=10,
             router_priority=1,
             router_dead_interval=40,
+            router_address="192.168.1.2" # HelloMessage class now holds router
+                                         # router_address after interface._receive_hello() call
         )
         source_address = ("192.168.1.2", 65435)
         interface._networkconnection = MagicMock()
@@ -464,7 +466,7 @@ class TestHelloLogger(unittest.TestCase):
     def test_non_hello_message_is_logged_but_not_dispatched(self):
         interface = NetworkInterface(1)
         message = HelloMessage(
-            router_id="192.168.1.2",
+            router_id=2,
             area_id=0,
             network_mask="255.255.255.0",
             hello_interval=10,
@@ -524,13 +526,13 @@ class TestHelloLogger(unittest.TestCase):
     def test_received_hello_logs_neighbor_creation_and_state_change(self):
         interface = NetworkInterface(1)
         message = HelloMessage(
-            router_id="192.168.1.2",
+            router_id=2,
             area_id=0,
             network_mask="0.0.0.0",
             hello_interval=10,
             router_priority=1,
             router_dead_interval=40,
-            neighbors=["0.0.0.0"],
+            neighbors=[1],
         )
 
         with (
@@ -543,14 +545,14 @@ class TestHelloLogger(unittest.TestCase):
             1,
             "0.0.0.0",
             None,
-            "192.168.1.2",
+            2,
             "INIT",
         )
         changed.assert_called_once_with(
             1,
             "0.0.0.0",
             None,
-            "192.168.1.2",
+            2,
             "INIT",
             "TWO_WAY",
             "received Hello lists this interface as a neighbor",
@@ -567,7 +569,7 @@ class TestHelloLogger(unittest.TestCase):
             with self.subTest(field=field):
                 interface = NetworkInterface(1)
                 message = HelloMessage(
-                    router_id="192.168.1.2",
+                    router_id=2,
                     area_id=0,
                     network_mask="0.0.0.0",
                     hello_interval=10,
@@ -600,7 +602,7 @@ class TestHelloLogger(unittest.TestCase):
                     1,
                     "0.0.0.0",
                     None,
-                    "192.168.1.2",
+                    2,
                     [
                         f"{mismatch_name} expected={expected_value} "
                         f"received={mismatch_value}"

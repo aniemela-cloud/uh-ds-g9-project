@@ -9,7 +9,7 @@ from modules.router_neighbor import Neighbor, NeighborState
 from modules.router_connection import SocketConnection
 
 debug = 0 #Set to 1 for debugging prints
-debug_less = 1
+debug_less = 0
 WAIT = 0.1 #Sleep time
 
 class InterfaceType(Enum):

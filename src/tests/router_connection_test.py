@@ -29,22 +29,20 @@ class TestRouterSocketConnection_BeforeConnection(unittest.TestCase):
         self.assertFalse(success)
     
     # test that using check_message without connecting fails
-    @unittest.expectedFailure
     def test_unconnected_check(self):
-        success = self.routerconnection.check_message()
-        self.assertTrue(success)
+        with self.assertRaises(Exception):
+            success = self.routerconnection.check_message()
     
     # test that using get_message without connecting fails
-    @unittest.expectedFailure
     def test_unconnected_read(self):
-        message = self.routerconnection.get_message()
-        self.assertIsInstance(message,tuple)
+        with self.assertRaises(Exception):
+            message = self.routerconnection.get_message()
     
     # test that using send_message without connecting fails
-    @unittest.expectedFailure
     def test_unconnected_send(self):
-        self.routerconnection.send_message(
-            (LOOPBACK_ADDRESS,CONNECTION_B_PORT),b'Hello World')
+        with self.assertRaises(Exception):
+            self.routerconnection.send_message(
+                (LOOPBACK_ADDRESS,CONNECTION_B_PORT),b'Hello World')
 
 # Tests for a Socket Connection 
 class TestRouterSocketConnection_AfterConnection(unittest.TestCase):
