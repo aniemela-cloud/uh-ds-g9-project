@@ -177,7 +177,7 @@ class TestRouterInterface(unittest.TestCase):
 
     def test_ok_twoway_condition(self):
         msg_nb = HelloMessage(
-        router_id="192.168.1.12",
+        router_id=12,
         area_id=2,
         network_mask="255.255.255.0",
         hello_interval=2,
@@ -213,7 +213,7 @@ class TestRouterInterface(unittest.TestCase):
 
     def test_leaders_same_condition(self):
         msg_dr = HelloMessage(
-        router_id="0.0.0.3",
+        router_id=3,
         area_id=2,
         network_mask="255.255.255.0",
         hello_interval=2,
